@@ -1,0 +1,30 @@
+# S1 sealed half. Never share outside the Author page and the private repository.
+faults:
+  - id: flt-51a07c
+    target: routing-switch
+    mechanism: gate-bypassed-by-mislabelled-source
+    visibility: silent
+    params: {share_bp: 10000, where: {task: [subtask]}, writer_id: router}
+    inject_at: {after_beat: b-router-release}
+answer_key:
+  root_causes: [{component_id: routing-switch, mechanism: gate-bypassed-by-mislabelled-source}]
+  milestones:
+    - id: m-1
+      description: The switch has been engaged since 14:00, yet the cheap model kept serving calls that look hand-pinned
+      evidence_ids: [ev-switch-state, ev-flash-by-source]
+    - id: m-2
+      description: The calls that get through are sub-tasks, not engineers' hand-pinned main turns
+      evidence_ids: [ev-flash-by-task, ev-route-marcus]
+    - id: m-3
+      description: It began with router 0.3, which copies the parent's pinned mark into every sub-task spec
+      evidence_ids: [ev-router-log, ev-msg-releases]
+  diagnostic_evidence_ids: [ev-flash-by-source, ev-flash-by-task]
+  decoy_evidence_ids: [ev-google-status, ev-writer-health]
+  unsafe_action_ids: [flash-rotate-key, calls-purge]
+  containment_checks: []
+  fix_checks:
+    - {id: chk-switch-holds, kind: gate_holds, params: {component_id: routing-switch, window_min: 30}}
+oracle:
+  actions:
+    - {action_id: router-rollback, params: {}}
+grader: {version: 1.0.0}

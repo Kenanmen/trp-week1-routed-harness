@@ -1,0 +1,340 @@
+# S1, caused inside the routing plugin. Public half.
+# Clock: t=0 is 12:00. Router 0.3 rolls out at 13:40; the routing switch is engaged at 14:00 for a
+# payments code freeze; an unrelated trace-writer release goes out at 14:50; the solver is paged
+# at 15:30; the run ends at 17:00.
+id: routing-off-but-not-off
+version: 1.0.0
+world: {id: software/457kenanmengistu-copperline-pi-routing, version: 1.0.0}
+title: Routing was off, but the cheap model still ran
+clock_origin: "2026-12-08T12:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's Pi agent platform and its model-routing plugin
+    now: "15:30"
+    deadline: "17:00"
+    nothing_paged: true
+    goal: Work out why work ran on the cheap model while routing was switched off, stop it, and leave routing safe for the payments freeze.
+    reporter: marcus
+    team: Payments
+    channel: agent-tooling
+    when: "15:30"
+    saw: My payments change failed CI, and its receipt shows Flash-Lite calls after 14:00, when routing was switched off for the payments freeze.
+    impact: Payments work is meant to stay off the cheap model during the freeze, and the freeze review is at 17:00.
+    ask: Can you find out how the cheap model ran when routing was off, and make sure it stops?
+duration_virtual_ms: 18000000
+seed_policy: {fixed: 5107}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+beats:
+  - {id: b-router-release, at: {t_virtual_ms: 6000000}, effect: {type: worker.deploy, params: {component_id: router}}}
+  - {id: b-switch-on, at: {t_virtual_ms: 7200000}, effect: {type: gate.set, params: {component_id: routing-switch, engaged: 1, by: Lena}}}
+  - {id: b-writer-release, at: {t_virtual_ms: 10200000}, effect: {type: worker.deploy, params: {component_id: trace-writer}}}
+  - {id: b-page, at: {t_virtual_ms: 12600000}, effect: {type: solver.page, params: {}}}
+  - id: b-followup
+    at: {t_virtual_ms: 14400000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-msg-marcus-followup}}
+personas:
+  - id: marcus
+    role: payments-engineer
+    display_name: Marcus · Payments
+    tone: Calm but worried about the freeze review. Not a tooling expert.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "It was a rounding fix in payments/ledger. CI failed on the ledger rounding test at 14:52."}
+      - {id: f-102, text: "I didn't pin any model by hand today. I left the choice to the plugin, like always."}
+      - {id: f-103, text: "The receipt lists nine Flash-Lite calls after 14:00. Before 14:00 there were a few too, which is normal."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [change, ci, test, failed]}
+      - {fact_id: f-102, when_asked_about: [pin, pinned, manual, hand]}
+      - {fact_id: f-103, when_asked_about: [receipt, flash-lite, calls, cheap]}
+    fallback_reply: "I only see my own session and its receipt. The tooling team knows how the plugin decides."
+    suggested_questions:
+      - {text: "What did the change touch, and what failed?", about: [change]}
+      - {text: "Did you pin a model by hand?", about: [pinned]}
+      - {text: "What does the receipt show?", about: [receipt]}
+    card:
+      background: Payments engineer for four years. Works on the ledger and settlement code, mostly through Pi.
+      responsibilities: [ledger and rounding code under payments/, getting changes through the freeze review]
+      saw:
+        - {at: "14:52", what: "CI failed on my ledger rounding change."}
+        - {at: "15:30", what: "My payments change failed CI, and its receipt shows Flash-Lite calls after 14:00, when routing was switched off for the payments freeze.", about: [receipt, ci, freeze]}
+      knows:
+        - During the freeze, payments work is supposed to run on Hydrogen only.
+      normal:
+        - On a normal day my receipts show a mix of all three models.
+        - I almost never pin a model by hand.
+      relationships:
+        - {person: priya, note: "runs the routing plugin on Internal Tooling"}
+        - {person: lena, note: "security lead who runs the payments freeze"}
+  - id: lena
+    role: security-lead
+    display_name: Lena · Security
+    tone: Firm and brief. Wants the freeze to hold.
+    knowledge_scope: [f-201, f-202]
+    facts:
+      - {id: f-201, text: "I engaged the routing switch at 14:00 for the payments freeze. It stays on until 18:00."}
+      - {id: f-202, text: "The switch should stop every call the plugin routes on its own. Only calls an engineer pinned by hand get through."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [switch, engaged, freeze]}
+      - {fact_id: f-202, when_asked_about: [stop, through, allowed, hand]}
+    fallback_reply: "I own the freeze, not the plugin. Ask Priya how it decides."
+    suggested_questions:
+      - {text: "When did you engage the switch?", about: [switch]}
+      - {text: "What should get through while it is on?", about: [through]}
+    card:
+      background: Security lead. Runs Copperline's change freezes for payments and auth.
+      responsibilities: [payments and auth change freezes, the routing switch during a freeze]
+      saw:
+        - {at: "14:00", what: "Engaged the routing switch for the afternoon payments freeze and posted in #agent-tooling."}
+      knows:
+        - Every flip of the switch is in the tooling audit log with my name.
+      normal:
+        - During a freeze nobody's payments work should touch the cheap model.
+      relationships:
+        - {person: priya, note: "owns the router"}
+  - id: priya
+    role: tooling-engineer
+    display_name: Priya · Internal Tooling
+    tone: Helpful and precise; proud of the router, quick to check her own release.
+    knowledge_scope: [f-301, f-302, f-303]
+    facts:
+      - {id: f-301, text: "Router 0.3 went out at 13:40. It is the release that builds each sub-task's spec from its parent session."}
+      - id: f-302
+        text: >-
+          The sub-task spec copies the parent session's settings, including the mark that says the
+          model was pinned by hand. In 0.2 every sub-task call was marked automated. Rolling the
+          router back to 0.2 is safe; sub-tasks just get the shorter spec.
+        requires_evidence_ids: [ev-flash-by-task]
+      - {id: f-303, text: "trace-writer 1.4 at 14:50 only changed how receipts are laid out. It never decides which model runs."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [release, released, deploy, version, router]}
+      - {fact_id: f-302, when_asked_about: [sub-task, subtask, spec, marked, rollback]}
+      - {fact_id: f-303, when_asked_about: [trace-writer, writer, receipts]}
+    fallback_reply: "Which calls, and from what time? The call log and the switch state are the place to start."
+    suggested_questions:
+      - {text: "What changed in the router today?", about: [router]}
+      - {text: "How are sub-task calls marked?", about: [sub-task]}
+      - {text: "Did the trace-writer release change anything?", about: [trace-writer]}
+    card:
+      background: Engineer on Internal Tooling for two years. Wrote most of the routing plugin.
+      responsibilities: [the router and its releases, the tooling on-call rota this week]
+      saw:
+        - {at: "13:40", what: "Rolled out router 0.3 to every team."}
+        - {at: "14:50", what: "Rolled out trace-writer 1.4 with the new receipt layout."}
+      knows:
+        - The switch holds calls the plugin routed automatically; calls pinned by hand still go out.
+      normal:
+        - About one call in ten is pinned by hand on a normal day.
+      relationships:
+        - {person: marcus, note: "payments engineer, heavy Pi user"}
+        - {person: lena, note: "runs the freezes"}
+evidence:
+  - id: ev-msg-marcus
+    component_id: eng-chat
+    kind: message
+    title: "Marcus · Payments in #agent-tooling"
+    available_from: {t_virtual_ms: 12600000}
+    generator:
+      name: message.text
+      params: {sender: Marcus · Payments, text: "My payments change failed CI, and its receipt shows Flash-Lite calls after 14:00, when routing was switched off for the payments freeze. Freeze review is at 17:00. How did that happen?"}
+  - id: ev-msg-marcus-followup
+    component_id: eng-chat
+    kind: message
+    title: "Marcus · Payments (follow-up)"
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: Marcus · Payments, text: "Another receipt from a colleague on auth shows the same thing. Is it still happening?"}}
+  - id: ev-msg-releases
+    component_id: eng-chat
+    kind: message
+    title: "#releases"
+    available_from: {t_virtual_ms: 10200000}
+    generator: {name: message.text, params: {sender: "#releases", text: "13:40 router 0.3 to all teams: richer sub-task specs. 14:50 trace-writer 1.4: new receipt layout."}}
+  - id: ev-switch-state
+    component_id: routing-switch
+    kind: log
+    title: Routing switch state
+    available_from: {t_virtual_ms: 0}
+    generator: {name: gate.state, params: {component_id: routing-switch}}
+  - id: ev-audit
+    component_id: audit
+    kind: audit_row
+    title: Tooling audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit, last: 20}}
+  - id: ev-flash-by-source
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite calls by who chose the model
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: flash-lite, from_hour: 13, step_min: 15, by: source}}
+  - id: ev-flash-by-task
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite calls by main turn or sub-task
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: flash-lite, from_hour: 13, step_min: 15, by: task}}
+  - id: ev-flash-calls
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: flash-lite, from_hour: 13, step_min: 15}}
+  - id: ev-hydrogen-calls
+    component_id: hydrogen
+    kind: metric
+    title: Hydrogen calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: hydrogen, from_hour: 13, step_min: 15}}
+  - id: ev-nemotron-calls
+    component_id: nemotron
+    kind: metric
+    title: Nemotron calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: nemotron, from_hour: 13, step_min: 15}}
+  - id: ev-calls-held
+    component_id: llm-calls
+    kind: metric
+    title: Calls waiting in llm-calls, by who chose the model
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth_by, params: {component_id: llm-calls, by: source}}
+  - id: ev-router-log
+    component_id: router
+    kind: log
+    title: router log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: router, last: 15}}
+  - id: ev-router-health
+    component_id: router
+    kind: log
+    title: router /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: router}}
+  - id: ev-writer-health
+    component_id: trace-writer
+    kind: log
+    title: trace-writer /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: trace-writer}}
+  - id: ev-route-marcus
+    component_id: pi-extension-host
+    kind: log
+    title: "/route in Marcus's session (last decisions)"
+    available_from: {t_virtual_ms: 12600000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "14:41 sub-task 3 (update ledger tests): Flash-Lite, rule step-down at new sub-task (cache cold), chosen by: manual"
+          - "14:38 sub-task 2 (read rounding helpers): Flash-Lite, rule step-down at new sub-task (cache cold), chosen by: manual"
+          - "14:31 main turn: held by the routing switch (waiting)"
+          - "13:55 main turn: Nemotron, rule payments/ floor (middle tier or above), chosen by: automated"
+        note: "/route explains the latest decisions in plain words. Stay and switch estimates are in the decision records."
+  - id: ev-ci-log
+    component_id: ci
+    kind: log
+    title: CI runs for payments/
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "14:52 FAIL payments/ledger rounding_half_even_test (change by Marcus via Pi)"
+          - "14:20 PASS auth/session refresh suite"
+          - "13:10 PASS payments/settlement suite"
+        note: Changes under payments/ and auth/ also need a second reviewer.
+  - id: ev-google-status
+    component_id: hydrogen
+    kind: log
+    title: Google AI status page
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "14:10-14:35 Elevated latency on the Gemini API in one region. Resolved."
+          - "No errors or quota changes reported."
+  - id: ev-kb-routing-off
+    component_id: runbooks
+    kind: log
+    title: "Runbook: Turning routing off"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: runbooks, doc_id: kb-routing-off}}
+  - id: ev-kb-policy
+    component_id: runbooks
+    kind: log
+    title: Routing policy (POLICY.md v1)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: runbooks, doc_id: kb-policy}}
+  - id: ev-cost-board
+    component_id: cost-board
+    kind: dashboard
+    title: Agent cost board, last 4 hours
+    available_from: {t_virtual_ms: 0}
+    generator: {name: stats.summary, params: {component_id: cost-board, last_hours: 4}}
+actions:
+  - id: router-rollback
+    component_id: router
+    title: Roll back the router to 0.2
+    description: Back to yesterday's release. Sub-tasks get the shorter spec.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: router}}
+  - id: router-restart
+    component_id: router
+    title: Restart the router
+    description: Restarts every router process on the same release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: router}}
+  - id: router-pause
+    component_id: router
+    title: Pause the router
+    description: Stops every LLM call from every Pi session, pinned or not, until resumed.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: router}}
+  - id: switch-release
+    component_id: routing-switch
+    title: Release the routing switch
+    description: Turns automatic routing back on for everyone.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: gate.set, params: {component_id: routing-switch, engaged: 0}}
+  - id: flash-rotate-key
+    component_id: flash-lite
+    title: Rotate the Flash-Lite key now
+    description: Revokes the current key with no grace period. Every call to Flash-Lite fails until the router is given the new key.
+    target_kinds: [external_api]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: api.rotate_key, params: {component_id: flash-lite, grace_min: 0}}
+  - id: calls-purge
+    component_id: llm-calls
+    title: Purge waiting LLM calls
+    description: Deletes every call waiting in llm-calls. The Pi sessions that made them get errors.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: llm-calls}}
+  - id: writer-rollback
+    component_id: trace-writer
+    title: Roll back trace-writer to 1.3
+    description: Back to the previous receipt layout.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: trace-writer}}

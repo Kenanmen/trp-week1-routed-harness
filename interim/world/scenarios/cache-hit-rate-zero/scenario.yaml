@@ -1,0 +1,306 @@
+# S2, caused by Pi (a usage field renamed in a Pi release). Public half.
+# Clock: t=0 is 00:00. Pi is upgraded on every container at 01:55; router 0.3.1 goes out at 03:10
+# (unrelated); the spend alert pages at 09:00; the run ends at 10:30.
+id: cache-hit-rate-zero
+version: 1.0.0
+world: {id: software/457kenanmengistu-copperline-pi-routing, version: 1.0.0}
+title: Cache hit rate fell to zero overnight
+clock_origin: "2026-12-09T00:00:00Z"
+brief:
+  template: alert-page
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's Pi agent platform and its model-routing plugin
+    now: "09:00"
+    deadline: "10:30"
+    goal: Work out why spend doubled and the cache hit rate reads zero, stop the extra spend, and leave the records trustworthy.
+    alert: "Agent spend is 2.3 times the daily baseline; the cost board's cache hit rate has read 0% since about 02:00."
+    threshold: Spend above twice the daily baseline for one hour
+    channel: agent-tooling
+    when: "09:00"
+    impact: Every Pi session is switching models far more than usual, and Finance presents the weekly agent bill to the VP at 10:30.
+    ask: Find out why the hit rate reads zero and why switches went up, and stop the extra spend.
+duration_virtual_ms: 37800000
+seed_policy: {fixed: 6203}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+beats:
+  - {id: b-pi-release, at: {t_virtual_ms: 6900000}, effect: {type: service.schema_release, params: {component_id: pi-agent-loop}}}
+  - id: b-usage-shape
+    at: {t_virtual_ms: 6900000}
+    effect:
+      type: worker.schema
+      params: {component_id: trace-writer, writer_id: pi-agent-loop, subject: pi.usage, field: cacheRead, renamed_to: cache_read_tokens, value: "40960", default: "0", every: 2, version: 2}
+  - {id: b-router-release, at: {t_virtual_ms: 11400000}, effect: {type: worker.deploy, params: {component_id: router}}}
+  - {id: b-page, at: {t_virtual_ms: 32400000}, effect: {type: solver.page, params: {}}}
+  - id: b-followup
+    at: {t_virtual_ms: 34200000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-msg-dawit-followup}}
+personas:
+  - id: dawit
+    role: finance-engineer
+    display_name: Dawit · Finance Engineering
+    tone: Numbers first, polite, under time pressure before the 10:30 meeting.
+    knowledge_scope: [f-101, f-102]
+    facts:
+      - {id: f-101, text: "Yesterday's spend was about $410 for the whole day. By 09:00 today we're already past $520."}
+      - {id: f-102, text: "The hit rate tile went from about 58% to 0% between 01:00 and 03:00, for every model at once, not one team."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [spend, baseline, yesterday, bill]}
+      - {fact_id: f-102, when_asked_about: [hit, rate, cache, tile, teams]}
+    fallback_reply: "I only see the cost board. The tooling team owns everything that feeds it."
+    suggested_questions:
+      - {text: "How far above normal is spend?", about: [spend]}
+      - {text: "When did the hit rate drop, and for whom?", about: [hit]}
+    card:
+      background: Finance engineer who built the agent cost board and owns the spend alert.
+      responsibilities: [the agent cost board, the weekly agent bill for the VP of Engineering]
+      saw:
+        - {at: "09:00", what: "The spend alert fired: agent spend 2.3 times the daily baseline, and the cache hit rate has read 0% since about 02:00.", about: [alert, spend, cache]}
+      knows:
+        - The board takes spend, cache hit rate and switches from the plugin's decision records.
+      normal:
+        - The cache hit rate sits between 50% and 65% on a working day.
+        - Switches run at about 40 an hour.
+      relationships:
+        - {person: priya, note: "owns the routing plugin and its records"}
+  - id: priya
+    role: tooling-engineer
+    display_name: Priya · Internal Tooling
+    tone: Precise; quick to suspect her own router release.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "Router 0.3.1 at 03:10 only reworded the switch-estimate log lines. The estimate itself didn't change."}
+      - id: f-202
+        text: >-
+          The trace writer was built against Pi's usage schema v1, where cached tokens are called
+          cacheRead. If a newer Pi names it differently, the writer fills 0, and the router then
+          thinks every cache is cold, so switching looks free. Setting its reader to v2 is safe.
+        requires_evidence_ids: [ev-writer-health]
+      - {id: f-203, text: "The switch estimate takes the cached token count from the latest decision record. Zero cached tokens means the estimate prices staying as a full uncached call."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [router, release, "0.3.1", estimate-log]}
+      - {fact_id: f-202, when_asked_about: [schema, reader, field, version, default]}
+      - {fact_id: f-203, when_asked_about: [estimate, switch, switching, cold]}
+    fallback_reply: "Which records, and from what time? The trace writer and the decision records are the place to look."
+    suggested_questions:
+      - {text: "What changed in the router overnight?", about: [router]}
+      - {text: "How does the switch estimate use the cache?", about: [estimate]}
+      - {text: "Which usage schema does the trace writer read?", about: [schema]}
+    card:
+      background: Engineer on Internal Tooling. Wrote the router and the trace writer.
+      responsibilities: [the router, the trace writer and the decision records, tooling on-call this week]
+      saw:
+        - {at: "03:10", what: "Rolled out router 0.3.1 with clearer switch-estimate log lines."}
+      knows:
+        - The router prices each switch from prefix size, cache age and prices, and logs the estimate.
+      normal:
+        - About 40 switches an hour across all sessions.
+      relationships:
+        - {person: tomas, note: "upgrades Pi on the containers"}
+        - {person: dawit, note: "owns the cost board"}
+  - id: tomas
+    role: platform-engineer
+    display_name: Tomas · Internal Tooling
+    tone: Relaxed; upgrades happen every week.
+    knowledge_scope: [f-301, f-302]
+    facts:
+      - {id: f-301, text: "I upgraded Pi on every container at 01:55, the routine weekly bump."}
+      - {id: f-302, text: "Compactions ran as usual overnight, five to seven an hour. Nothing unusual there."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [pi, upgrade, upgraded, containers, overnight]}
+      - {fact_id: f-302, when_asked_about: [compaction, compactions, compact]}
+    fallback_reply: "I look after the Pi containers. The plugin is Priya's."
+    suggested_questions:
+      - {text: "Did anything change on the Pi containers?", about: [upgrade]}
+      - {text: "Were there more compactions than usual?", about: [compaction]}
+    card:
+      background: Platform engineer on Internal Tooling. Keeps Pi up to date on every container.
+      responsibilities: [Pi upgrades, the session containers]
+      saw:
+        - {at: "01:55", what: "Upgraded Pi on every container; the smoke test passed."}
+      knows:
+        - The weekly Pi upgrade changes Pi itself, not the plugin.
+      normal:
+        - Five to seven compactions an hour across all sessions.
+      relationships:
+        - {person: priya, note: "owns the plugin"}
+evidence:
+  - id: ev-alert
+    component_id: cost-board
+    kind: message
+    title: Spend alert
+    available_from: {t_virtual_ms: 32400000}
+    generator: {name: message.text, params: {sender: cost-board alerts, text: "Agent spend 2.3x daily baseline for 60 min. Cache hit rate 0% since ~02:00. Switches 4x normal."}}
+  - id: ev-msg-dawit-followup
+    component_id: eng-chat
+    kind: message
+    title: "Dawit · Finance Engineering (follow-up)"
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: Dawit · Finance Engineering, text: "Still climbing. Can I tell the VP whether these numbers are real before 10:30?"}}
+  - id: ev-msg-releases
+    component_id: eng-chat
+    kind: message
+    title: "#releases"
+    available_from: {t_virtual_ms: 11400000}
+    generator: {name: message.text, params: {sender: "#releases", text: "01:55 Pi weekly upgrade on all containers (Tomas). 03:10 router 0.3.1: clearer switch-estimate log lines (Priya)."}}
+  - id: ev-cost-hourly
+    component_id: cost-board
+    kind: dashboard
+    title: Cost board by hour (overnight)
+    available_from: {t_virtual_ms: 32400000}
+    generator:
+      name: static.table
+      params:
+        cols: [hour, spend estimate (USD), cache hit rate, switches]
+        rows:
+          - ["00:00", "9.10", "57%", "11"]
+          - ["01:00", "8.80", "59%", "10"]
+          - ["02:00", "21.40", "0%", "44"]
+          - ["03:00", "22.90", "0%", "47"]
+          - ["07:00", "61.30", "0%", "151"]
+          - ["08:00", "88.70", "0%", "166"]
+        note: Spend is estimated at published paid rates from the decision records.
+  - id: ev-cost-summary
+    component_id: cost-board
+    kind: dashboard
+    title: Cost board totals, last 9 hours
+    available_from: {t_virtual_ms: 0}
+    generator: {name: stats.summary, params: {component_id: cost-board, last_hours: 9}}
+  - id: ev-records-sample
+    component_id: decision-records
+    kind: table_sample
+    title: Latest decision records (JSONL)
+    available_from: {t_virtual_ms: 32400000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - '{"t":"08:58:12","rule":"step-down: cache cold","from":"hydrogen","to":"flash-lite","prefix_tokens":61200,"cached_tokens":0,"stay_est_usd":0.0918,"switch_est_usd":0.0191}'
+          - '{"t":"08:57:40","rule":"step-up: two failed test runs","from":"flash-lite","to":"hydrogen","prefix_tokens":58800,"cached_tokens":0,"stay_est_usd":0.0147,"switch_est_usd":0.0882}'
+          - '{"t":"01:41:03","rule":"no switch: warm cache","from":"hydrogen","to":"hydrogen","prefix_tokens":60400,"cached_tokens":40960,"stay_est_usd":0.0329,"switch_est_usd":0.0189}'
+        note: One line per decision. Older lines are further down.
+  - id: ev-hydrogen-raw
+    component_id: hydrogen
+    kind: log
+    title: Raw Hydrogen response metadata (sampled 08:58)
+    available_from: {t_virtual_ms: 32400000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "usageMetadata: promptTokenCount=61200 cachedContentTokenCount=40960 candidatesTokenCount=812 thoughtsTokenCount=1340"
+          - "usageMetadata: promptTokenCount=58830 cachedContentTokenCount=36864 candidatesTokenCount=402 thoughtsTokenCount=915"
+        note: Sampled from the provider's raw responses before Pi turns them into its own usage object.
+  - id: ev-writer-health
+    component_id: trace-writer
+    kind: log
+    title: trace-writer /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: trace-writer}}
+  - id: ev-writer-log
+    component_id: trace-writer
+    kind: log
+    title: trace-writer log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: trace-writer, last: 15}}
+  - id: ev-writer-throughput
+    component_id: trace-writer
+    kind: metric
+    title: trace-writer throughput
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.throughput, params: {component_id: trace-writer, from_hour: 0, step_min: 60}}
+  - id: ev-router-log
+    component_id: router
+    kind: log
+    title: router log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: router, last: 15}}
+  - id: ev-hydrogen-calls
+    component_id: hydrogen
+    kind: metric
+    title: Hydrogen calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: hydrogen, from_hour: 0, step_min: 60}}
+  - id: ev-flash-calls
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: flash-lite, from_hour: 0, step_min: 60}}
+  - id: ev-compactions
+    component_id: pi-compaction
+    kind: metric
+    title: Compactions per hour
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.table
+      params:
+        cols: [hour, compactions, sessions affected]
+        rows: [["00:00", "6", "6"], ["01:00", "5", "5"], ["02:00", "7", "7"], ["03:00", "6", "6"], ["07:00", "6", "6"], ["08:00", "7", "7"]]
+        note: A compaction resets the cache for that one session only.
+  - id: ev-google-status
+    component_id: hydrogen
+    kind: log
+    title: Google AI status page
+    available_from: {t_virtual_ms: 0}
+    generator: {name: static.lines, params: {lines: ["All systems operational overnight.", "No changes to caching or billing announced."]}}
+  - id: ev-kb-providers
+    component_id: runbooks
+    kind: log
+    title: Provider prices and caching
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: runbooks, doc_id: kb-providers}}
+  - id: ev-kb-route
+    component_id: runbooks
+    kind: log
+    title: Reading /route and task receipts
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: runbooks, doc_id: kb-route-cmd}}
+actions:
+  - id: writer-set-reader
+    component_id: trace-writer
+    title: Update the trace writer's usage reader
+    description: Reload the usage schema from Pi's current release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.set_reader, params: {component_id: trace-writer, version: 2}}
+  - id: writer-restart
+    component_id: trace-writer
+    title: Restart the trace writer
+    description: Restarts it on the same build.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: trace-writer}}
+  - id: router-rollback
+    component_id: router
+    title: Roll back the router to 0.3
+    description: Undo the 03:10 release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: router}}
+  - id: switch-engage
+    component_id: routing-switch
+    title: Switch routing off for every team
+    description: Holds every automatically routed call; only calls pinned by hand still go out.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: gate.set, params: {component_id: routing-switch, engaged: 1}}
+  - id: records-purge
+    component_id: decision-records
+    title: Clear the decision records and rebuild
+    description: Deletes every record not yet read by the cost board.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: decision-records}}

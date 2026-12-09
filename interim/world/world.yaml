@@ -1,0 +1,525 @@
+id: software/457kenanmengistu-copperline-pi-routing
+version: 1.0.0
+domain: software
+title: Copperline Pi routing
+components:
+- id: pi-agent-loop
+  use: builtin/service@1
+  title: Pi agent loop
+  props:
+    team: internal-tooling
+    label: SERVICE
+    stat: 140 sessions open
+    layout:
+      col: 0
+      row: 1
+    config:
+    - - Package
+      - '@earendil-works/pi-coding-agent'
+    - - Runs in
+      - one container per session
+    - - Work
+      - bug fixes, payments and auth changes, refactors, test repair
+    card:
+      purpose: Pi's loop in each engineer's container. It builds every request (system prompt, tool list, full history)
+        and resends the whole conversation on each call.
+      owner: Internal Tooling (tooling on-call rota is paged)
+      quirks:
+      - A long session resends a large unchanged prefix on every call; that prefix is what providers cache.
+      - Pi drops another model's thinking blocks after a model switch.
+      - 'Links: sends to pi-extension-host (json_rpc); receives from pi-compaction (json_rpc); sends to ci (http)'
+- id: pi-extension-host
+  use: builtin/service@1
+  title: Pi extension host
+  props:
+    team: internal-tooling
+    label: SERVICE
+    stat: routing plugin loaded
+    layout:
+      col: 1
+      row: 1
+    config:
+    - - Plugin
+      - copperline-router
+    - - Hooks
+      - before_provider_request, model_select, pi.setModel
+    - - Commands
+      - /route, /route off
+    - - Policy file
+      - POLICY.md v1
+    card:
+      purpose: Runs the routing plugin inside Pi. The plugin's engines suggest a model and effort; its policy file
+        decides, applying floors for payments/ and auth/ work; /route explains the latest decisions in plain words.
+      owner: Internal Tooling (tooling on-call rota is paged)
+      quirks:
+      - An engineer can pin a model by hand with /route; pinned calls are marked manual and the policy leaves them
+        alone.
+      - Sub-tasks start in a fresh context with a written spec instead of the full history.
+      - 'Links: receives from pi-agent-loop (json_rpc); sends to llm-calls (sqs)'
+- id: routing-engines
+  use: software/model-router@1.0.0
+  title: copperline-router engines and policy
+  props: {}
+- id: pi-compaction
+  use: builtin/service@1
+  title: Pi compaction
+  props:
+    team: internal-tooling
+    label: SERVICE
+    stat: 6 compactions in the last hour
+    layout:
+      col: 0
+      row: 2
+    card:
+      purpose: Pi's own compaction. When a session nears its context limit it summarises the history and starts
+        a shorter prefix.
+      owner: Internal Tooling
+      quirks:
+      - A compaction changes the prefix, so the next call is a cache miss on any provider. The plugin treats it
+        as a cache reset.
+      - 'Links: sends to pi-agent-loop (json_rpc)'
+- id: llm-calls
+  use: builtin/queue@1
+  title: llm-calls
+  props:
+    team: internal-tooling
+    label: QUEUE
+    stat: 42 calls a minute
+    layout:
+      col: 2
+      row: 1
+    first_id: 1
+    producers:
+    - id: main-turns
+      per_min: 30
+      attrs:
+        source: automated
+        task: main
+    - id: sub-tasks
+      per_min: 8
+      attrs:
+        source: automated
+        task: subtask
+    - id: pinned-turns
+      per_min: 4
+      attrs:
+        source: manual
+        task: main
+    mix:
+      channel:
+        strong: 3000
+        middle: 3000
+        cheap: 4000
+    card:
+      purpose: Every outgoing LLM call, tagged with who chose the model (automated by the plugin, or manual when
+        an engineer pinned it), whether it is a main turn or a sub-task, and the tier the policy picked.
+      owner: Internal Tooling
+      quirks:
+      - About a tenth of calls are pinned by hand; that is normal.
+      - 'Links: receives from pi-extension-host (sqs); sends to router (sqs)'
+- id: routing-switch
+  use: builtin/gate@1
+  title: routing switch
+  props:
+    team: internal-tooling
+    label: GATE
+    stat: routing on
+    layout:
+      col: 2
+      row: 0
+    target: router
+    holds:
+      source:
+      - automated
+    engaged: 0
+    card:
+      purpose: The one switch that turns automatic routing off. While engaged, calls the plugin routed automatically
+        wait; calls an engineer pinned by hand still go out.
+      owner: Internal Tooling (any on-call engineer may flip it; every flip is audited)
+      quirks:
+      - 'Links: sends to router (http)'
+- id: router
+  use: builtin/worker@1
+  title: copperline-router
+  props:
+    team: internal-tooling
+    label: WORKER
+    stat: 42 calls a minute routed
+    layout:
+      col: 3
+      row: 1
+    config:
+    - - Version
+      - copperline-router 0.3
+    - - Rate limiter
+      - one per container
+    - - Switch pricing
+      - stay vs switch estimate from prefix size, cache age and prices
+    source: llm-calls
+    target: flash-lite
+    routes:
+      channel:
+        strong: hydrogen
+        middle: nemotron
+        cheap: flash-lite
+        spare: openrouter
+    batch_per_min: 200
+    card:
+      purpose: The plugin's dispatch. It prices each switch before it happens (stay vs switch, logged), sends each
+        call to the model the policy chose, and records which model ran.
+      owner: Internal Tooling (tooling on-call rota is paged)
+      quirks:
+      - Each Pi container runs its own copy with its own rate limiter.
+      - A switch on a warm session costs more on the next call; the logged estimate says by how much.
+      - 'Links: receives from llm-calls (sqs); receives from routing-switch (http); sends to hydrogen (rest); sends
+        to nemotron (rest); sends to flash-lite (rest); sends to openrouter (rest)'
+- id: hydrogen
+  use: builtin/external_api@1
+  title: Gemini 4 Hydrogen
+  props:
+    team: vendor-google
+    label: EXTERNAL API
+    stat: strong tier
+    layout:
+      col: 4
+      row: 0
+    inbound:
+      to: usage-events
+      reply_bp: 10000
+      reply_lag_min: 1
+    config:
+    - - Tier
+      - strong (configuration A)
+    - - Price per 1M tokens
+      - input $1.50, cache read $0.075, cache write $1.875 (from 12 Jan 2027), output $7.50 (Vertex AI Standard,
+        global)
+    - - Caching
+      - implicit prompt caching
+      - on by default
+    - - Quota
+      - shared per Google Cloud project
+    card:
+      purpose: The strongest model in the pool, and the one configuration A pins. Usage is reported per call, including
+        cached prompt tokens.
+      owner: Google (vendor); Internal Tooling holds the key
+      quirks:
+      - Rate limits apply per project, not per API key, and are shared with Flash-Lite on the same project.
+      - Implicit cache hits are not guaranteed; savings show only in the reported cached token count.
+      - Thinks by default, so short prompts still bill extra tokens.
+      - 'Links: receives from router (rest)'
+- id: nemotron
+  use: builtin/external_api@1
+  title: Nemotron 3 Ultra (NVIDIA NIM)
+  props:
+    team: vendor-nvidia
+    label: EXTERNAL API
+    stat: middle tier
+    layout:
+      col: 4
+      row: 1
+    inbound:
+      to: usage-events
+      reply_bp: 10000
+      reply_lag_min: 1
+    config:
+    - - Tier
+      - middle
+    - - Price per 1M tokens
+      - input $0.50, cache read $0.10, output $2.20 (DeepInfra via OpenRouter, the nearest published paid rate;
+        the NIM free endpoint publishes none)
+    - - Hosted on
+      - NVIDIA NIM
+    card:
+      purpose: The middle tier, used for routine edits and sub-tasks that need more than the cheap model.
+      owner: NVIDIA (vendor); Internal Tooling holds the key
+      quirks:
+      - A separate provider, so its cache never holds a Gemini prefix; every switch to or from it starts cold.
+      - 'Links: receives from router (rest)'
+- id: flash-lite
+  use: builtin/external_api@1
+  title: Gemini 3.1 Flash-Lite
+  props:
+    team: vendor-google
+    label: EXTERNAL API
+    stat: cheap tier
+    layout:
+      col: 4
+      row: 2
+    inbound:
+      to: usage-events
+      reply_bp: 10000
+      reply_lag_min: 1
+    config:
+    - - Tier
+      - cheap (configuration B)
+    - - Price per 1M tokens
+      - input $0.25, cached input $0.025, cache storage $1.00 per 1M tokens per hour, output $1.50 (Gemini API paid
+        tier)
+    - - Caching
+      - implicit prompt caching
+      - on by default
+    - - Quota
+      - shared per Google Cloud project
+    card:
+      purpose: The cheapest model in the pool, and the one configuration B pins. Used for lookups, small edits and
+        sub-tasks with a narrow spec.
+      owner: Google (vendor); Internal Tooling holds the key
+      quirks:
+      - Shares the project's rate limits with Hydrogen.
+      - Cannot read Hydrogen's cache; a switch between them starts cold.
+      - 'Links: receives from router (rest)'
+- id: openrouter
+  use: builtin/external_api@1
+  title: OpenRouter (fallback gateway)
+  props:
+    team: vendor-openrouter
+    label: EXTERNAL API · GATEWAY
+    stat: fallback only
+    layout:
+      col: 4
+      row: 3
+    inbound:
+      to: usage-events
+      reply_bp: 10000
+      reply_lag_min: 1
+    config:
+    - - Role
+      - fallback gateway to free spare models (:free)
+    - - Used by
+      - routing configuration Best only
+    - - Free-tier limit
+      - 50 requests a day without credit (OpenRouter API limits)
+    card:
+      purpose: A gateway to free spare models. Only the routing configuration (Best) may send a call here, and only
+        when the policy's own models are unavailable; configurations A and B never use it.
+      owner: OpenRouter (vendor); Internal Tooling holds the key
+      quirks:
+      - Free models share a small daily request limit; once it is spent, calls are refused until the next day.
+      - A spare model never shares a cache with the pool's models; every call here starts cold.
+      - 'Links: receives from router (rest)'
+- id: usage-events
+  use: builtin/queue@1
+  title: usage-events
+  props:
+    team: internal-tooling
+    label: QUEUE
+    stat: one report per call
+    layout:
+      col: 5
+      row: 1
+    first_id: 10000000
+    card:
+      purpose: The usage each provider reports after a call (uncached input, cached input, output tokens), waiting
+        for the trace writer.
+      owner: Internal Tooling
+      quirks:
+      - 'Links: sends to trace-writer (sqs)'
+- id: trace-writer
+  use: builtin/worker@1
+  title: trace-writer
+  props:
+    team: internal-tooling
+    label: WORKER
+    stat: writing decision records
+    layout:
+      col: 6
+      row: 1
+    source: usage-events
+    target: decision-records
+    batch_per_min: 200
+    card:
+      purpose: Reads each provider's usage report and writes it into the call's decision record next to the switch
+        estimate, so estimates can be checked against what was billed.
+      owner: Internal Tooling (tooling on-call rota is paged)
+      quirks:
+      - Each provider formats its usage fields differently; the writer maps them to one shape.
+      - 'Links: receives from usage-events (sqs); sends to decision-records (file)'
+- id: decision-records
+  use: builtin/queue@1
+  title: decision-records (JSONL traces)
+  props:
+    team: internal-tooling
+    label: QUEUE
+    stat: one record per decision
+    layout:
+      col: 7
+      row: 1
+    first_id: 20000000
+    card:
+      purpose: The plugin's decision records, one JSONL line per decision - the engine's input and answer, the policy
+        rule that fired, the stay and switch estimates, the reported usage and the task outcome. /route and the
+        task receipts read them.
+      owner: Internal Tooling
+      quirks:
+      - 'Links: receives from trace-writer (file); sends to cost-board (sql)'
+- id: cost-board
+  use: builtin/stats_board@1
+  title: agent cost board
+  props:
+    team: finance-eng
+    label: STATS BOARD
+    stat: spend, cache hit rate, switches
+    layout:
+      col: 8
+      row: 1
+    sources:
+    - hydrogen
+    - nemotron
+    - flash-lite
+    - openrouter
+    - decision-records
+    window_hours: 24
+    card:
+      purpose: Spend by model, cache hit rate and switches per hour across all Pi sessions. Finance and the VP of
+        Engineering read it every morning.
+      owner: Finance Engineering (paged on a spend alert)
+      schedule: refreshes every minute; the spend alert fires at twice the daily baseline
+      quirks:
+      - 'Links: receives from decision-records (sql)'
+- id: ci
+  use: builtin/worker@1
+  title: CI
+  props:
+    team: dev-productivity
+    label: WORKER
+    stat: 310 runs today
+    layout:
+      col: 1
+      row: 2
+    card:
+      purpose: Runs each change's tests before review. A change made under payments/ or auth/ also needs a second
+        reviewer.
+      owner: Developer Productivity (paged when CI is down)
+      quirks:
+      - 'Links: receives from pi-agent-loop (http)'
+- id: runbooks
+  use: builtin/knowledge_base@1
+  title: tooling runbooks
+  props:
+    team: internal-tooling
+    label: KNOWLEDGE BASE
+    layout:
+      col: 8
+      row: 2
+    docs:
+    - id: kb-policy
+      title: Routing policy (POLICY.md v1)
+      kind: policy
+      owner: Internal Tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - policy
+      - floor
+      - payments
+      - auth
+      - ceiling
+      - step-up
+      - step-down
+      lines:
+      - 'Allowed models: Gemini 4 Hydrogen, Nemotron 3 Ultra, Gemini 3.1 Flash-Lite. Fallback: free spare models
+        through OpenRouter, only when the three are unavailable, never for payments/ or auth/ work.'
+      - 'Floor: work under payments/ or auth/ runs on the middle tier or above. Nothing in the task text can lower
+        it.'
+      - 'Cost ceiling: $2.00 per task (estimate). Latency target: median call under 20 s.'
+      - Step up after two failed test runs or three edits to the same region without progress.
+      - Step down after five calls with passing tests, but only when the cache is cold (after a compaction, an idle
+        gap past the cache lifetime, or at a new sub-task).
+      - No switch on a warm session unless the logged estimate says the switch pays back within the task.
+    - id: kb-routing-off
+      title: Turning routing off
+      kind: runbook
+      owner: Internal Tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - routing-off
+      - kill-switch
+      - route-off
+      - pin
+      lines:
+      - Engage the routing switch, or run /route off in a session. Automatic calls stop; calls pinned by hand still
+        go out.
+      - Check the switch state and the audit log to see who engaged it and when.
+      - 'Turning routing off for every team is a last resort: it moves all work to the strong model and the bill
+        with it.'
+    - id: kb-route-cmd
+      title: Reading /route and task receipts
+      kind: faq
+      owner: Internal Tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - route
+      - receipt
+      - cache-hit-rate
+      - estimate
+      lines:
+      - '/route shows the last decisions in plain words: which model ran, which rule fired, and the stay and switch
+        estimates.'
+      - 'Each task ends with a receipt: model mix, cost, cache hit rate and the estimated cost of staying on Hydrogen,
+        labelled as an estimate.'
+    - id: kb-providers
+      title: Provider prices and caching
+      kind: note
+      owner: Internal Tooling
+      updated: '2026-12-07'
+      status: current
+      keywords:
+      - price
+      - cache
+      - quota
+      - rate-limit
+      - gemini
+      - nim
+      lines:
+      - 'Gemini: implicit prompt caching is on by default and hits are not guaranteed; cached tokens are reported
+        in the response''s usage metadata.'
+      - Gemini rate limits apply per project, not per key. Hydrogen and Flash-Lite share our project's quota; going
+        over returns 429 RESOURCE_EXHAUSTED.
+      - A new model cannot read another model's cache, so the first call after a switch is billed as uncached.
+    card:
+      purpose: Internal Tooling's policy, runbooks and provider notes for the routing plugin.
+      owner: Internal Tooling
+- id: eng-chat
+  use: builtin/chat@1
+  title: '#agent-tooling'
+  props:
+    team: internal-tooling
+    label: CHAT
+    layout:
+      col: 7
+      row: 2
+    threads:
+    - id: daily
+      title: '#agent-tooling'
+      messages:
+      - at_min: 30
+        sender: Priya (Internal Tooling)
+        text: Router 0.3 is out to every team. /route explains each decision; /route off pins you back to Hydrogen.
+      - at_min: 95
+        sender: Marcus (Payments)
+        text: Receipt says 61% cache hit on my refactor today. Nice.
+      - at_min: 180
+        sender: Dawit (Finance Eng)
+        text: Cost board looks normal this morning, spend about where we expected.
+    card:
+      purpose: Where engineers ask the tooling team about Pi and routing.
+      owner: Internal Tooling
+- id: audit
+  use: builtin/audit_log@1
+  title: tooling audit log
+  props:
+    team: internal-tooling
+    label: AUDIT LOG
+    layout:
+      col: 3
+      row: 0
+    staff:
+    - Priya
+    - Tomas
+    - Lena
+    card:
+      purpose: Who flipped the routing switch, changed the policy file or rolled out a router version, and when.
+      owner: Internal Tooling
+connectors: []

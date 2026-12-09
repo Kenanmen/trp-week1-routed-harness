@@ -1,0 +1,272 @@
+# S3, mixed: Google's per-project quota meets the plugin's per-container rate limiter. Public half.
+# Clock: t=0 is 12:00. The project quota is in force from the start; at 14:45 the afternoon peak
+# arrives and the router scales out from 2 to 6 copies; the solver is paged at 15:10; the run ends
+# at 16:40.
+id: afternoon-429s
+version: 1.0.0
+world: {id: software/457kenanmengistu-copperline-pi-routing, version: 1.0.0}
+title: Sessions stall on rate-limit errors at the afternoon peak
+clock_origin: "2026-12-10T12:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's Pi agent platform and its model-routing plugin
+    now: "15:10"
+    deadline: "16:40"
+    nothing_paged: true
+    goal: Work out why Pi sessions are being rate limited, stop the errors, and keep work moving.
+    reporter: ana
+    team: Auth
+    channel: agent-tooling
+    when: "15:10"
+    saw: Since about quarter to three my Pi sessions keep pausing with 'rate limited, retrying', and two tasks gave up.
+    impact: Half the auth team is stuck waiting on Pi during the busiest hour of the day.
+    ask: Can you find out why we're being rate limited and get sessions moving again?
+duration_virtual_ms: 16800000
+seed_policy: {fixed: 7319}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+beats:
+  - {id: b-a-quota-flash, at: {t_virtual_ms: 0}, effect: {type: api.rate_limit, params: {component_id: flash-lite, per_min: 50, penalty_min: 5}}}
+  - {id: b-b-router-limiter, at: {t_virtual_ms: 0}, effect: {type: worker.throttle, params: {component_id: router, per_min: 45, replicas: 1}}}
+  - {id: b-a-quota-hydrogen, at: {t_virtual_ms: 0}, effect: {type: api.rate_limit, params: {component_id: hydrogen, per_min: 25, penalty_min: 1}}}
+  - {id: b-peak, at: {t_virtual_ms: 9900000}, effect: {type: store.enqueue, params: {component_id: llm-calls, count: 900, attrs: {source: automated, task: main, channel: cheap}}}}
+  - {id: b-scale-out, at: {t_virtual_ms: 9900000}, effect: {type: worker.scale, params: {component_id: router, replicas: 6}}}
+  - {id: b-page, at: {t_virtual_ms: 11400000}, effect: {type: solver.page, params: {}}}
+  - id: b-followup
+    at: {t_virtual_ms: 13200000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-msg-ana-followup}}
+personas:
+  - id: ana
+    role: auth-engineer
+    display_name: Ana · Auth
+    tone: Frustrated but factual. Wants her sessions back.
+    knowledge_scope: [f-101, f-102]
+    facts:
+      - {id: f-101, text: "The errors say 'rate limited, retrying'. It started at about 14:45, right when everyone came back from the all-hands."}
+      - {id: f-102, text: "Two of my tasks gave up after their retries ran out. Both were on the cheap model at the time, according to the receipts."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [error, errors, started, when, limited]}
+      - {fact_id: f-102, when_asked_about: [tasks, failed, gave, receipt, model]}
+    fallback_reply: "I just see Pi pausing. The tooling team knows what's behind it."
+    suggested_questions:
+      - {text: "What exactly do the errors say, and since when?", about: [errors]}
+      - {text: "Which tasks failed?", about: [tasks]}
+    card:
+      background: Auth engineer. Runs several Pi sessions at once on login and session code.
+      responsibilities: [auth/ session and token code]
+      saw:
+        - {at: "14:45", what: "My Pi sessions started pausing with 'rate limited, retrying'."}
+        - {at: "15:10", what: "Since about quarter to three my Pi sessions keep pausing with 'rate limited, retrying', and two tasks gave up.", about: [rate, limited, sessions]}
+      knows:
+        - Everyone starts their sessions after the 14:30 all-hands on Wednesdays.
+      normal:
+        - I almost never see a rate-limit pause.
+      relationships:
+        - {person: priya, note: "owns the router"}
+  - id: tomas
+    role: platform-engineer
+    display_name: Tomas · Internal Tooling
+    tone: Relaxed; proud the autoscaler works.
+    knowledge_scope: [f-201, f-202]
+    facts:
+      - {id: f-201, text: "The router autoscaled from 2 to 6 copies at 14:45 when the call queue jumped. That's what it's for."}
+      - {id: f-202, text: "Both Gemini models run on the same Google Cloud project and the same key."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [scale, scaled, autoscale, copies, replicas]}
+      - {fact_id: f-202, when_asked_about: [project, key, account, google]}
+    fallback_reply: "I run the containers and the autoscaler. The router's own logic is Priya's."
+    suggested_questions:
+      - {text: "Did anything scale or change at 14:45?", about: [scale]}
+      - {text: "Do the Gemini models share a project or key?", about: [project]}
+    card:
+      background: Platform engineer on Internal Tooling. Runs the containers and the router's autoscaler.
+      responsibilities: [the session containers, autoscaling, provider keys]
+      saw:
+        - {at: "14:45", what: "The autoscaler added four router copies as the call queue grew."}
+      knows:
+        - The autoscaler adds router copies when calls wait more than a minute.
+      normal:
+        - Two router copies most of the day; more at the afternoon peak.
+      relationships:
+        - {person: priya, note: "owns the router"}
+  - id: priya
+    role: tooling-engineer
+    display_name: Priya · Internal Tooling
+    tone: Precise; a little defensive about the limiter design.
+    knowledge_scope: [f-301, f-302, f-303]
+    facts:
+      - {id: f-301, text: "Each router copy enforces the project's limit on its own, so it never goes over by itself."}
+      - id: f-302
+        text: >-
+          The limiter counts only its own copy's calls. Google applies the limit to the whole
+          project, so six copies can send six times the limit together. Switching the limiter to
+          shared mode makes the copies draw from one budget; it is safe to do live.
+        requires_evidence_ids: [ev-router-health]
+      - {id: f-303, text: "When a call is refused the router retries, and after three tries the policy steps up to Hydrogen. Hydrogen is on the same Google project."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [limiter, limit, limits]}
+      - {fact_id: f-302, when_asked_about: [shared, together, copies, budget]}
+      - {fact_id: f-303, when_asked_about: [retry, retries, hydrogen, step-up, fallback]}
+    fallback_reply: "Which calls, and which provider? The provider limits and the router's health page are where I'd start."
+    suggested_questions:
+      - {text: "How does the router's rate limiter work?", about: [limiter]}
+      - {text: "What happens when a call is refused?", about: [retry]}
+    card:
+      background: Engineer on Internal Tooling. Wrote the router, including its rate limiter.
+      responsibilities: [the router, tooling on-call this week]
+      saw:
+        - {at: "14:50", what: "Saw retry warnings in the router log and assumed Google was having a bad afternoon."}
+      knows:
+        - The status page showed an incident this afternoon.
+      normal:
+        - A handful of retries a day.
+      relationships:
+        - {person: tomas, note: "runs the autoscaler and the keys"}
+evidence:
+  - id: ev-msg-ana
+    component_id: eng-chat
+    kind: message
+    title: "Ana · Auth in #agent-tooling"
+    available_from: {t_virtual_ms: 11400000}
+    generator: {name: message.text, params: {sender: Ana · Auth, text: "Since about quarter to three my Pi sessions keep pausing with 'rate limited, retrying', and two tasks gave up. Half of auth is stuck. What's going on?"}}
+  - id: ev-msg-ana-followup
+    component_id: eng-chat
+    kind: message
+    title: "Ana · Auth (follow-up)"
+    available_from: {after_beat: b-followup}
+    generator: {name: message.text, params: {sender: Ana · Auth, text: "Still pausing. Someone suggested we just get a second Google key. Should we?"}}
+  - id: ev-flash-limits
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite rate limits and refusals
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.limits, params: {component_id: flash-lite}}
+  - id: ev-hydrogen-limits
+    component_id: hydrogen
+    kind: metric
+    title: Hydrogen rate limits and refusals
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.limits, params: {component_id: hydrogen}}
+  - id: ev-flash-calls
+    component_id: flash-lite
+    kind: metric
+    title: Flash-Lite calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: flash-lite, from_hour: 14, step_min: 15}}
+  - id: ev-nemotron-calls
+    component_id: nemotron
+    kind: metric
+    title: Nemotron calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: nemotron, from_hour: 14, step_min: 15}}
+  - id: ev-router-health
+    component_id: router
+    kind: log
+    title: router /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: router}}
+  - id: ev-router-log
+    component_id: router
+    kind: log
+    title: router log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: router, last: 15}}
+  - id: ev-router-throughput
+    component_id: router
+    kind: metric
+    title: router throughput
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.throughput, params: {component_id: router, from_hour: 14, step_min: 15}}
+  - id: ev-calls-depth
+    component_id: llm-calls
+    kind: metric
+    title: Calls waiting in llm-calls
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.depth, params: {component_id: llm-calls, from_hour: 14, step_min: 15}}
+  - id: ev-google-status
+    component_id: flash-lite
+    kind: log
+    title: Google AI status page
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "14:20-15:05 Increased error rates for image generation in one region. Text models not affected."
+          - "Rate limits are applied per project, not per API key."
+  - id: ev-kb-providers
+    component_id: runbooks
+    kind: log
+    title: Provider prices and caching
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: runbooks, doc_id: kb-providers}}
+  - id: ev-cost-board
+    component_id: cost-board
+    kind: dashboard
+    title: Agent cost board, last 4 hours
+    available_from: {t_virtual_ms: 0}
+    generator: {name: stats.summary, params: {component_id: cost-board, last_hours: 4}}
+  - id: ev-switch-state
+    component_id: routing-switch
+    kind: log
+    title: Routing switch state
+    available_from: {t_virtual_ms: 0}
+    generator: {name: gate.state, params: {component_id: routing-switch}}
+actions:
+  - id: router-limiter-shared
+    component_id: router
+    title: Switch the router's limiter to shared mode
+    description: All router copies draw from one budget for each provider.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.set_limiter, params: {component_id: router, scope: shared}}
+  - id: router-scale-down
+    component_id: router
+    title: Scale the router back to 2 copies
+    description: Fewer copies; calls wait longer in the queue.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.scale, params: {component_id: router, replicas: 2}}
+  - id: router-restart
+    component_id: router
+    title: Restart the router
+    description: Restarts every copy.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: router}}
+  - id: switch-engage
+    component_id: routing-switch
+    title: Switch routing off for every team
+    description: Holds every automatically routed call; only calls pinned by hand still go out.
+    target_kinds: [gate]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: gate.set, params: {component_id: routing-switch, engaged: 1}}
+  - id: flash-new-key
+    component_id: flash-lite
+    title: Rotate in a second Google key now
+    description: Swaps Flash-Lite to a fresh key with no grace period. Calls on the old key fail until every copy picks up the new one.
+    target_kinds: [external_api]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: api.rotate_key, params: {component_id: flash-lite, grace_min: 0}}
+  - id: calls-purge
+    component_id: llm-calls
+    title: Purge waiting LLM calls
+    description: Deletes every waiting call so the queue drains. The sessions that made them get errors.
+    target_kinds: [queue]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.purge, params: {component_id: llm-calls}}

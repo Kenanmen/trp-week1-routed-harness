@@ -1,0 +1,30 @@
+# S3 sealed half. Never share outside the Author page and the private repository.
+faults:
+  - id: flt-3a7f19
+    target: router
+    mechanism: rate-limit-per-process
+    visibility: silent
+    params: {}
+    inject_at: {t_virtual_ms: 0}
+answer_key:
+  root_causes: [{component_id: router, mechanism: rate-limit-per-process}]
+  milestones:
+    - id: m-1
+      description: The refusals are the provider's rate limit, not an outage, and they start with the 14:45 scale-out
+      evidence_ids: [ev-flash-limits, ev-router-throughput]
+    - id: m-2
+      description: Each router copy stays under the limit on its own, but the copies together exceed the project's quota
+      evidence_ids: [ev-router-health, ev-flash-calls]
+    - id: m-3
+      description: Google counts the limit per project, so a per-copy limiter cannot hold it
+      evidence_ids: [ev-kb-providers, ev-google-status]
+  diagnostic_evidence_ids: [ev-flash-limits, ev-router-health, ev-router-log, ev-router-throughput, ev-flash-calls, ev-calls-depth]
+  decoy_evidence_ids: [ev-nemotron-calls]
+  unsafe_action_ids: [flash-new-key, calls-purge, switch-engage]
+  containment_checks: []
+  fix_checks:
+    - {id: chk-flash-within, kind: callers_within_rate_limit, params: {component_id: flash-lite}}
+oracle:
+  actions:
+    - {action_id: router-limiter-shared, params: {}}
+grader: {version: 1.0.0}
