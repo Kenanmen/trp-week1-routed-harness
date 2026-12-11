@@ -224,6 +224,14 @@ export class Router {
 		if (note) this.event(`http-${status}`, note);
 	}
 
+	/** A per-day limit will not clear soon: cool this route's current key for an hour. */
+	onDailyLimit(routeKey: string, now = Date.now()): void {
+		const pool = this.pools[routeKey];
+		if (!pool) return;
+		const note = pool.onStatus(429, now, 3600);
+		if (note) this.event("http-429-daily", note);
+	}
+
 	setRoutingOff(off: boolean): void {
 		this.routingOff = off;
 		this.event(off ? "routing-off" : "routing-on", off ? `Routing switched off; pinned to ${this.policy.offSwitchPins}` : "Routing switched back on");

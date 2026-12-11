@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { classifyRateLimit, makeRetryingFetch, type WaitEvent } from "../src/rate-limit.ts";
+
+// Shapes follow Google's google.rpc error details. The per-day body (with its misleading "1s" delay)
+// matches one posted on discuss.ai.google.dev ("429 errors despite waiting after retryDelay").
+function geminiBody(quotaId: string, retryDelay: string) {
+	return JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED",
+		message: "You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests",
+		details: [
+			{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId, quotaValue: "15" }] },
+			{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay },
+		] } });
+}
+const PER_MINUTE = geminiBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "41s");
+const PER_DAY = geminiBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "1s");
+
+test("429 classification: per-minute vs per-day by quotaId, not by the delay", () => {
+	assert.deepEqual(classifyRateLimit(PER_MINUTE), { kind: "minute", retryDelaySeconds: 41, quotaIds: ["GenerateRequestsPerMinutePerProjectPerModel-FreeTier"] });
+	assert.equal(classifyRateLimit(PER_DAY).kind, "day");
+	assert.equal(classifyRateLimit("rate limited", "12").retryDelaySeconds, 12); // Retry-After header (NVIDIA/OpenRouter)
+	assert.equal(classifyRateLimit("not json").kind, "unknown");
+});
+
+function fakeFetch(responses: Array<[number, string]>, seen: Array<{ url: string; body: any }>) {
+	return (async (url: any, init?: any) => {
+		seen.push({ url: String(url), body: init?.body });
+		const [status, body] = responses.shift()!;
+		return new Response(body, { status, headers: { "content-type": "application/json" } });
+	}) as typeof fetch;
+}
+
+test("per-minute 429: waits Google's retryDelay and resends the same request (same URL = same model)", async () => {
+	const seen: any[] = [], events: WaitEvent[] = [], slept: number[] = [];
+	const f = makeRetryingFetch(fakeFetch([[429, PER_MINUTE], [200, "{}"]], seen), { maxWaits: 3, maxDelaySeconds: 90 },
+		(e) => events.push(e), async (ms) => { slept.push(ms); });
+	const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
+	const res = await f(url, { method: "POST", body: '{"contents":[]}' });
+	assert.equal(res.status, 200);
+	assert.equal(seen.length, 2);
+	assert.equal(seen[1].url, url); // same model
+	assert.equal(seen[1].body, seen[0].body); // same request
+	assert.deepEqual(slept, [42000]); // 41s + 1s margin
+	assert.equal(events[0].action, "wait");
+	assert.equal(events[0].kind, "minute");
+});
+
+test("per-day 429: not waited on, passed straight through", async () => {
+	const seen: any[] = [], events: WaitEvent[] = [], slept: number[] = [];
+	const f = makeRetryingFetch(fakeFetch([[429, PER_DAY]], seen), { maxWaits: 3, maxDelaySeconds: 90 }, (e) => events.push(e), async (ms) => { slept.push(ms); });
+	const res = await f("https://x/models/m:streamGenerateContent", { method: "POST", body: "{}" });
+	assert.equal(res.status, 429);
+	assert.equal(await res.text(), PER_DAY); // body still readable by Pi
+	assert.equal(seen.length, 1);
+	assert.deepEqual(slept, []);
+	assert.equal(events[0].action, "pass-through");
+	assert.equal(events[0].kind, "day");
+});
+
+test("waits are bounded: max waits and max delay", async () => {
+	const seen: any[] = [];
+	const f = makeRetryingFetch(fakeFetch([[429, PER_MINUTE], [429, PER_MINUTE], [429, PER_MINUTE]], seen), { maxWaits: 2, maxDelaySeconds: 90 }, () => {}, async () => {});
+	assert.equal((await f("https://x", { method: "POST", body: "{}" })).status, 429);
+	assert.equal(seen.length, 3); // first try + 2 waits
+	const long = geminiBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "300s");
+	const seen2: any[] = [];
+	const g = makeRetryingFetch(fakeFetch([[429, long]], seen2), { maxWaits: 3, maxDelaySeconds: 90 }, () => {}, async () => {});
+	assert.equal((await g("https://x", { method: "POST", body: "{}" })).status, 429);
+	assert.equal(seen2.length, 1);
+});
+
+import { Router } from "../src/router.ts";
+import { RulesEngine } from "../src/engines/rules.ts";
+import { estimatePinnedToA } from "../src/receipt.ts";
+import { policy, tmp } from "./helpers.ts";
+
+test("pinned A stays on A after a 429, even with every Gemini key cooling down", () => {
+	const r = new Router(policy, new RulesEngine(), { session: "pinA", traceDir: tmp(), pinTier: "A", env: { GEMINI_API_KEY: "g", NVIDIA_API_KEY: "nv" } });
+	const msgs = [{ role: "user", content: "x" }] as any;
+	const a = r.route(msgs, "user", undefined, 1_000);
+	assert.equal(a.tier, "A");
+	r.onProviderStatus(a.routeKey, 429, undefined, 1_000);
+	r.onDailyLimit(a.routeKey, 1_000);
+	r.onAssistantMessage({ role: "assistant", stopReason: "error", errorMessage: "429 quota exceeded" }, 1_000);
+	assert.equal(r.route(msgs, "retry", "429 quota exceeded", 2_000).tier, "A");
+});
+
+function usage(provider: string, model: string, uncached: number, read: number, output: number): any {
+	return { type: "usage", provider, model, tokens: { input_uncached: uncached, cache_read: read, cache_write: 0, output } };
+}
+
+test("pinned-to-A estimate uses A's measured cache share, not a perfect cache", () => {
+	const g = ["google", "gemini-3.5-flash-lite"] as const;
+	// Four A calls with growing prompts; only half of each carried-over prefix was read from cache.
+	const rows = [usage(...g, 10_000, 0, 500), usage(...g, 6_000, 5_000, 500), usage(...g, 6_500, 5_500, 500), usage(...g, 7_000, 6_000, 500)];
+	const est = estimatePinnedToA(rows, policy);
+	assert.ok(Math.abs(est.basis.cache_hit_share - 16_500 / 33_000) < 1e-9);
+	assert.match(est.basis.cache_source, /A's own calls/);
+	assert.ok(est.perfectCache < est.central && est.central < est.noCache);
+	// With a measured 50% share the central estimate sits between the bounds, and the old
+	// (perfect-cache) number is the low bound.
+	const A = policy.models.A;
+	const expectNone = rows.reduce((s, u) => s + (u.tokens.input_uncached + u.tokens.cache_read) * A.input + u.tokens.output * A.output, 0) / 1e6;
+	assert.ok(Math.abs(est.noCache - expectNone) < 1e-12);
+});
+
+test("pinned-to-A estimate scales B's output by A/B mean output when both are measured", () => {
+	const g = ["google", "gemini-3.5-flash-lite"] as const;
+	const b = ["nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b"] as const;
+	const rows = [usage(...b, 1000, 0, 100), usage(...b, 100, 1000, 100), usage(...b, 100, 1100, 100), usage(...g, 1300, 0, 300), usage(...g, 100, 1300, 300), usage(...g, 100, 1400, 300)];
+	const est = estimatePinnedToA(rows, policy);
+	assert.equal(est.basis.output_scale, 3);
+});

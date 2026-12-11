@@ -67,6 +67,10 @@ export function parsePolicy(text: string): Policy {
 			engineMinConfidence: Number(y.prefer_switch_when_cold?.engine_min_confidence ?? 1),
 		},
 		backoffSeconds: y.errors?.backoff_seconds ?? [5, 15, 45],
+		rateLimitWait: {
+			maxWaits: y.errors?.rate_limit_wait?.max_waits ?? 3,
+			maxDelaySeconds: y.errors?.rate_limit_wait?.max_delay_seconds ?? 90,
+		},
 		offSwitchPins: y.off_switch_pins ?? "A",
 		subtasks: { startTier: y.subtasks?.start_tier ?? "B", maxSpecTokens: y.subtasks?.max_spec_tokens ?? 4000 },
 	};

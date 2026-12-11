@@ -1,7 +1,7 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.3.0
+version: 1.4.0
 updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
@@ -112,6 +112,12 @@ errors:
   overloaded_503: retry twice on the same key, then use the next key
   too_large_413: switch to the other tier (retrying will not help)
   backoff_seconds: [5, 15, 45]
+  # A per-MINUTE 429 (Gemini says "quota exceeded" for it, and Pi would stop the task): wait the delay
+  # the provider asks for and resend the same request to the same model and key. Applies in A, B and
+  # Best alike, so pinned runs never change model. A per-DAY 429 is not waited on.
+  rate_limit_wait:
+    max_waits: 3
+    max_delay_seconds: 90
 
 # 10. The off switch. `/route off` or COPPERLINE_ROUTING=off pins every call to this tier.
 off_switch_pins: A

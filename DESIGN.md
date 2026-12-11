@@ -34,7 +34,7 @@ The policy (`src/policy.ts`) takes the engine's advice as input and never needs 
 
 The spec is written to the trace as a `subtask-spec` event.
 
-**Where the plugin touches the outgoing request.** Only one place: `before_provider_headers` sets the API-key header of the chosen key, and `route()` sets the same key in the process environment. Neither changes the messages, the system prompt or the tool list. There is no `before_provider_request`, `context` or `context_with_system` handler. Outside sub-tasks, Pi's context is untouched.
+**Where the plugin touches the outgoing request.** Two places. `before_provider_headers` sets the API-key header of the chosen key, and `route()` sets the same key in the process environment. `before_provider_request` adds Gemini's documented skip value to the thought-signature field of earlier tool calls that came from another model (see "What each switch loses"); it acts only on Gemini-format payloads and changes nothing else. Neither changes the message text, the system prompt or the tool list. There is no `context` or `context_with_system` handler. Outside sub-tasks, Pi's context is untouched.
 
 ## Stability and effort
 - **Hold:** after a switch, softer reasons to switch again wait for 3 calls (`hold`). Trouble signals, floors, errors and context fit are not held back.
@@ -71,6 +71,8 @@ These are logged in `switch_loses` on each switched decision:
 - provider-specific tool-call and reasoning formatting, plus thought signatures (Google, NVIDIA and OpenRouter serialise these differently);
 - for a sub-task, the parent's history.
 
+**Switching into Gemini needs a format fix.** Gemini 3 rejects a request (HTTP 400, "missing a thought_signature") when an earlier model step's first function call has no thought signature. After a B to A step-up those calls came from Nemotron, and Pi drops foreign signatures. This killed a real Best run on copier (11 December). `src/gemini-compat.ts` adds Google's documented dummy value `skip_thought_signature_validator` (Gemini API docs, "Thought signatures") to those calls only, in `before_provider_request`, and logs `gemini-skip-signature`. The value is constant, so the cached prefix stays stable. Tested offline: `GEMINI_A=1 tests/integration/run.sh` gets a 400 from the mock without the fix and succeeds with it.
+
 Changing effort does not change the prompt prefix, so we expect it to keep the cache. This is not yet verified, and the logs will check it (`cache_read` on the first call after an effort change).
 
 ## Compaction
@@ -90,7 +92,8 @@ The same test shows that `COPPERLINE_AUTOSELECT=1` hands a session started on a 
 ## Routes, provider errors and keys (`src/keys.ts`, `Router.pickRoute()`)
 - Each tier lists routes in order. A has one route, Google. B has three: NVIDIA (free), then OpenRouter `:free`, then OpenRouter paid (only while `allow_paid_routes` is true).
 - Every route has its own key pool. Keys come only from environment variables, and records name a key by slot, such as `nvidia#2`.
-- **429:** cool the key down (Retry-After, or 5/15/45 s), then try the next key, then the next route, then the other tier, unless a floor forbids it.
+- **Per-minute 429 (`src/rate-limit.ts`):** Gemini words a per-minute limit as "quota exceeded… billing", which Pi treats as final; this killed the real A run on copier. The plugin wraps `fetch`: Google's `quotaId` `…PerMinute…` means wait, `…PerDay…` does not (per-day errors also carry a short `retryDelay`, so the delay cannot decide). It waits `retryDelay` + 1 s and resends the same request to the same model and key, at most 3 waits of 90 s (`errors.rate_limit_wait`), in A, B and Best alike, logged as `http-429-wait`.
+- **Other 429s:** cool the key (Retry-After, 5/15/45 s; an hour for per-day), then next key, next route, other tier, unless a floor or a pin forbids it. Gemini quota is per project, so extra keys help only from other projects.
 - **503:** after 2 in a row, use the next key.
 - **413:** move to the other tier.
 - A move to a backup route counts the cache as cold.
@@ -99,5 +102,5 @@ The same test shows that `COPPERLINE_AUTOSELECT=1` hands a session started on a 
 ## Cost reporting and replay
 - Actual spend is $0 on free routes. Paid-route calls record `actual_cost_usd`.
 - Reference cost is the reported tokens × the `policy.yaml` prices, split into uncached input, cached input and output.
-- The receipt's "pinned to A" figure is labelled an estimate: the same tokens at A's prices, assuming A's cache covered each previous prompt.
+- The receipt's "pinned to A" figure is an estimate. **Drift found:** on copier, version 1 said about $0.028 against $0.046 for the real A run (39% low). It assumed a perfect cache on A (cached input is a tenth of the price) and reused the routed run's output counts (Gemini bills thinking as output). `estimatePinnedToA()` now uses A's measured cache share and A/B output ratio from the trace, and shows perfect-cache and no-cache bounds. A pinned run can still take a different number of calls; RESULTS.md compares per task.
 - `scripts/replay.ts` re-applies a changed policy to recorded decisions.

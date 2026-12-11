@@ -16,7 +16,9 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { makeEngine } from "../src/engines/index.ts";
+import { addGeminiSkipSignatures } from "../src/gemini-compat.ts";
 import { PROVIDER_ENV } from "../src/keys.ts";
+import { makeRetryingFetch } from "../src/rate-limit.ts";
 import { isAllowedModel, loadPolicy } from "../src/policy.ts";
 import { Router } from "../src/router.ts";
 import { buildSpec, runChild } from "../src/subtask.ts";
@@ -53,6 +55,24 @@ export default function (pi: ExtensionAPI) {
 			});
 		}
 		return router;
+	}
+
+	// Per-minute 429s: wait the provider's retry delay and resend the same request (same model, same
+	// key). Pi itself would stop on Gemini's "quota exceeded" wording. Pi's providers read
+	// globalThis.fetch per request, so wrapping it here covers them. Active in A, B and Best.
+	const rlw = policy.rateLimitWait;
+	if (rlw.maxWaits > 0 && !(globalThis.fetch as any).__copperline) {
+		const wrapped = makeRetryingFetch(globalThis.fetch.bind(globalThis), rlw, (e) => {
+			const host = (() => { try { return new URL(e.url).host; } catch { return "provider"; } })();
+			const ids = e.quotaIds.length ? ` (${e.quotaIds.join(", ")})` : "";
+			if (e.action === "wait") router?.event("http-429-wait", `${e.kind} rate limit on ${host}${ids}: waiting ${e.waitSeconds}s, then resending the same request to the same model (wait ${e.attempt} of ${rlw.maxWaits})`);
+			else {
+				router?.event("http-429-pass", `${e.kind} rate limit on ${host}${ids}: not waiting (per-day limit, no usable delay, or waits used up)`);
+				if (e.kind === "day" && pendingRouteKey) router?.onDailyLimit(pendingRouteKey);
+			}
+		});
+		(wrapped as any).__copperline = true;
+		globalThis.fetch = wrapped;
 	}
 
 	pi.registerVirtualModel<RouterState>({
@@ -109,6 +129,16 @@ export default function (pi: ExtensionAPI) {
 		if (!spec) return;
 		for (const k of Object.keys(event.headers)) if (k.toLowerCase() === spec.header) event.headers[k] = null;
 		event.headers[spec.header] = spec.bearer ? `Bearer ${pendingKey}` : pendingKey;
+	});
+
+	// Provider-format fix: Gemini rejects earlier tool calls that carry no thought signature (they came
+	// from Nemotron before a B -> A switch). Add Google's documented skip value to those calls only.
+	pi.on("before_provider_request", (event, ctx) => {
+		// Only Gemini-format payloads (a `contents` array) are touched; OpenAI-format payloads pass through.
+		const { payload, patched } = addGeminiSkipSignatures(event.payload);
+		if (!patched) return;
+		getRouter(ctx).event("gemini-skip-signature", `added the skip thought-signature value to ${patched} earlier tool-call step(s) from another model`);
+		return payload;
 	});
 
 	pi.on("after_provider_response", (event, ctx) => {

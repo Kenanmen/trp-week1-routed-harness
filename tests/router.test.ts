@@ -134,3 +134,26 @@ test("with paid routes switched off, an exhausted B moves to A instead of paying
 	assert.equal(next.tier, "A");
 	assert.equal(next.rule, "error-keys-exhausted");
 });
+
+test("gemini compat: foreign tool calls get the documented skip signature; Gemini's own are left alone", async () => {
+	const { addGeminiSkipSignatures, GEMINI_SKIP_SIGNATURE } = await import("../src/gemini-compat.ts");
+	const payload = {
+		contents: [
+			{ role: "user", parts: [{ text: "fix it" }] },
+			{ role: "model", parts: [{ functionCall: { name: "bash", args: {} } }, { functionCall: { name: "read", args: {} } }] },
+			{ role: "user", parts: [{ functionResponse: { name: "bash", response: {} } }] },
+			{ role: "model", parts: [{ text: "x" }, { functionCall: { name: "edit", args: {} }, thoughtSignature: "real-sig" }] },
+			{ role: "model", parts: [{ text: "plain answer" }] },
+		],
+		config: { tools: ["unchanged"] },
+	};
+	const { payload: out, patched } = addGeminiSkipSignatures(payload);
+	assert.equal(patched, 1);
+	assert.equal(out.contents[1].parts[0].thoughtSignature, GEMINI_SKIP_SIGNATURE);
+	assert.equal(out.contents[1].parts[1].thoughtSignature, undefined); // only the first call of the step
+	assert.equal(out.contents[3].parts[1].thoughtSignature, "real-sig");
+	assert.deepEqual(out.contents[0], payload.contents[0]); // messages' text untouched
+	assert.deepEqual(out.config, payload.config); // tools untouched
+	assert.equal(payload.contents[1].parts[0].hasOwnProperty("thoughtSignature"), false); // input not mutated
+	assert.equal(addGeminiSkipSignatures({ messages: [] }).patched, 0); // non-Gemini payloads pass through
+});

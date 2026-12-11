@@ -57,6 +57,7 @@ export interface Policy {
 	noSwitch: { maxSwitchToStayCostRatio: number; holdCallsAfterSwitch: number };
 	preferSwitchWhenCold: { enabled: boolean; engineMinConfidence: number };
 	backoffSeconds: number[];
+	rateLimitWait: { maxWaits: number; maxDelaySeconds: number };
 	offSwitchPins: Tier;
 	subtasks: { startTier: Tier; maxSpecTokens: number };
 }

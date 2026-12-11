@@ -32,7 +32,7 @@ The script reads the task ids from the hub links in `HELDOUT.md` (left exactly a
 ## Environment variables
 | Variable | Meaning |
 |---|---|
-| `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`, `OPENROUTER_API_KEYS` | Comma-separated keys. Never commit them. |
+| `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`, `OPENROUTER_API_KEYS` | Comma-separated keys. Never commit them. Google counts quota per project, so extra Gemini keys help only if they come from different projects. |
 | `COPPERLINE_ENGINE` | `rules` (default) or `logistic` |
 | `COPPERLINE_ROUTING=off` | Pins every call to A |
 | `COPPERLINE_PIN=A` or `COPPERLINE_PIN=B` | Pinned configurations, with the same logging |
@@ -52,6 +52,8 @@ npm install
 npm test                          # unit tests: policy, floors, cost model, signals, keys, traces
 npx tsc --noEmit                  # type check
 tests/integration/run.sh          # real Pi + plugin + a local mock provider
+GEMINI_A=1 tests/integration/run.sh  # same, with model A speaking the Gemini API (B to A switch check)
+GEMINI_A=1 MOCK_429=minute tests/integration/run.sh  # Gemini per-minute 429: waits, resends to the same model
 node --experimental-strip-types scripts/replay.ts policy/policy.yaml traces/*.jsonl
 ```
 
