@@ -56,7 +56,7 @@ test("key pool: 503 twice on one key rotates", () => {
 
 test("router end to end: trace has decision + usage records, receipt adds up, no keys leak", () => {
 	const dir = tmp();
-	const env = { GEMINI_API_KEYS: "SECRET-G1,SECRET-G2", OPENROUTER_API_KEY: "SECRET-OR" };
+	const env = { GEMINI_API_KEYS: "SECRET-G1,SECRET-G2", NVIDIA_API_KEY: "SECRET-NV", OPENROUTER_API_KEY: "SECRET-OR" };
 	const r = new Router(policy, new RulesEngine(), { session: "s1", traceDir: dir, env });
 	const msgs = [user("Fix the bug in parser.py")];
 	let t = 1_000_000;
@@ -77,7 +77,8 @@ test("router end to end: trace has decision + usage records, receipt adds up, no
 	const receipt = r.receipt();
 	assert.equal(receipt.calls, 2);
 	assert.equal(receipt.switches, 1);
-	const expected = (30_000 * 0.25 + 500 * 2.0 + 31_000 * 1.5 + 700 * 7.5) / 1e6;
+	const expected = (30_000 * 0.05 + 500 * 0.16 + 31_000 * 0.3 + 700 * 2.5) / 1e6;
+	assert.equal(receipt.actual_cost_usd, 0);
 	assert.ok(Math.abs(receipt.reference_cost_usd.total - expected) < 1e-9);
 
 	const raw = readFileSync(r.trace.path, "utf8");
@@ -98,4 +99,38 @@ test("router: pinned runs (configurations A and B) never switch", () => {
 	const r = new Router(policy, new RulesEngine(), { session: "pin", traceDir: tmp(), pinTier: "B", env: {} });
 	const msgs = [user("x"), assistantCall("bash", { command: "make" }), toolResult("exit code 1", true), assistantCall("bash", { command: "make" }), toolResult("exit code 1", true)];
 	assert.equal(r.route(msgs, "continuation", undefined, 0).tier, "B");
+});
+
+test("B falls back NVIDIA -> OpenRouter free -> OpenRouter paid; only paid costs money", () => {
+	const env = { NVIDIA_API_KEY: "nv", OPENROUTER_API_KEY: "or", GEMINI_API_KEY: "g" };
+	const r = new Router(policy, new RulesEngine(), { session: "fb", traceDir: tmp(), env });
+	const msgs = [user("x")];
+	let t = 1_000;
+	const a = r.route(msgs, "user", undefined, t);
+	assert.equal(a.routeKey, "nvidia:nvidia/nemotron-3.5-lightning-30b-a3b");
+	r.onProviderStatus(a.routeKey, 429, "600", t);
+	r.onAssistantMessage({ role: "assistant", stopReason: "error", errorMessage: "429" }, t);
+	const b = r.route(msgs, "retry", "429 rate limit", (t += 1_000));
+	assert.equal(b.routeKey, "openrouter:nvidia/nemotron-3.5-lightning:free");
+	assert.equal(b.tier, "B");
+	r.onProviderStatus(b.routeKey, 429, "600", t);
+	r.onAssistantMessage({ role: "assistant", stopReason: "error", errorMessage: "429" }, t);
+	const c = r.route(msgs, "retry", "429 rate limit", (t += 1_000));
+	assert.equal(c.routeKey, "openrouter:nvidia/nemotron-3.5-lightning");
+	assert.equal(c.paid, true);
+	r.onAssistantMessage({ role: "assistant", usage: { input: 10_000, cacheRead: 0, cacheWrite: 0, output: 100 }, stopReason: "stop" }, (t += 500));
+	const receipt = r.receipt();
+	assert.ok(Math.abs(receipt.actual_cost_usd - (10_000 * 0.05 + 100 * 0.16) / 1e6) < 1e-12);
+	assert.equal(receipt.paid_route_calls, 1);
+});
+
+test("with paid routes switched off, an exhausted B moves to A instead of paying", () => {
+	const p2 = { ...policy, allowPaidRoutes: false };
+	const r = new Router(p2, new RulesEngine(), { session: "nopaid", traceDir: tmp(), env: { NVIDIA_API_KEY: "nv", GEMINI_API_KEY: "g" } });
+	const first = r.route([user("x")], "user", undefined, 0);
+	r.onAssistantMessage({ role: "assistant", usage: { input: 100, cacheRead: 0, cacheWrite: 0, output: 10 }, stopReason: "stop" }, 10);
+	r.onProviderStatus(first.routeKey, 429, "600", 10);
+	const next = r.route([user("x")], "continuation", undefined, 20);
+	assert.equal(next.tier, "A");
+	assert.equal(next.rule, "error-keys-exhausted");
 });

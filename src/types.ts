@@ -3,9 +3,18 @@
 export type Tier = "A" | "B";
 export type Effort = "low" | "medium" | "high";
 
+export interface Route {
+	provider: string;
+	id: string;
+	/** True if this route costs real money (never true for free tiers). */
+	paid: boolean;
+}
+
 export interface ModelSpec {
 	tier: Tier;
 	label: string;
+	/** Routes in order of preference. provider/id below are the first route, for display. */
+	routes: Route[];
 	provider: string;
 	id: string;
 	priceChecked: string;
@@ -29,6 +38,7 @@ export interface Floor {
 export interface Policy {
 	version: string;
 	models: Record<Tier, ModelSpec>;
+	allowPaidRoutes: boolean;
 	start: { tier: Tier; effort: Effort };
 	floors: Floor[];
 	costCeilingPerTaskUsd: number;
@@ -65,6 +75,8 @@ export interface SessionFeatures {
 	secondsSinceLastCall: number | null;
 	lastTier: Tier | null;
 	compactedSinceLastCall: boolean;
+	/** The current tier will be served by a different route (provider) than the last call, so its cache is not there. */
+	routeChangedSinceLastCall: boolean;
 	failedCommandsRecent: number;
 	failingTestRunsInARow: number;
 	lastTestRunPassed: boolean | null;

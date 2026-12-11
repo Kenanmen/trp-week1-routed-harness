@@ -18,7 +18,7 @@ export interface DecisionRecord {
 	engine: { name: string; inputs: SessionFeatures; output: EngineAdvice };
 	policy: { version: string; rule: string; rule_text: string; floor_tier: Tier | null };
 	previous: { tier: Tier | null; model: string | null };
-	chosen: { tier: Tier; provider: string; model: string; effort: string; key_slot: string | null };
+	chosen: { tier: Tier; provider: string; model: string; effort: string; key_slot: string | null; paid_route: boolean };
 	switched: boolean;
 	estimate: CostEstimate | null;
 	/** What a switch loses at this point (empty when not switching). */
@@ -32,12 +32,13 @@ export interface UsageRecord {
 	decision_id: string;
 	provider: string;
 	model: string;
+	route: string;
 	stop_reason: string;
 	error?: string;
 	tokens: { input_uncached: number; cache_read: number; cache_write: number; output: number };
 	latency_ms: number;
 	reference_cost_usd: { uncached_input: number; cached_input: number; output: number; total: number };
-	actual_cost_usd: 0;
+	actual_cost_usd: number;
 	/** estimate.stay or estimate.switch (whichever was chosen) minus the reference cost of the input side. */
 	estimate_check: { estimated_usd: number | null; reported_usd: number; cache_hit: boolean } | null;
 }

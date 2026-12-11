@@ -18,6 +18,7 @@ export interface KeyState {
 export const PROVIDER_ENV: Record<string, { list: string; single: string; header: string; bearer: boolean }> = {
 	google: { list: "GEMINI_API_KEYS", single: "GEMINI_API_KEY", header: "x-goog-api-key", bearer: false },
 	openrouter: { list: "OPENROUTER_API_KEYS", single: "OPENROUTER_API_KEY", header: "authorization", bearer: true },
+	nvidia: { list: "NVIDIA_API_KEYS", single: "NVIDIA_API_KEY", header: "authorization", bearer: true },
 };
 
 export class KeyPool {

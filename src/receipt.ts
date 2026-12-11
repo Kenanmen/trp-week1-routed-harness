@@ -16,7 +16,8 @@ export interface Receipt {
 	tokens: { input_uncached: number; cache_read: number; cache_write: number; output: number };
 	cache_hit_rate: number;
 	reference_cost_usd: { uncached_input: number; cached_input: number; output: number; total: number };
-	actual_cost_usd: 0;
+	actual_cost_usd: number;
+	paid_route_calls: number;
 	estimated_cost_pinned_to_A_usd: number;
 	estimated_cost_pinned_to_A_note: string;
 	median_latency_ms: number;
@@ -29,6 +30,8 @@ export function buildReceipt(records: TraceRecord[], policy: Policy, session: st
 	const tok = { input_uncached: 0, cache_read: 0, cache_write: 0, output: 0 };
 	const cost = { uncached_input: 0, cached_input: 0, output: 0, total: 0 };
 	let pinnedA = 0;
+	let actual = 0;
+	let paidCalls = 0;
 	let promptSoFar = 0;
 	for (const u of usage) {
 		mix[u.model] = (mix[u.model] ?? 0) + 1;
@@ -40,6 +43,8 @@ export function buildReceipt(records: TraceRecord[], policy: Policy, session: st
 		cost.cached_input += u.reference_cost_usd.cached_input;
 		cost.output += u.reference_cost_usd.output;
 		cost.total += u.reference_cost_usd.total;
+		actual += u.actual_cost_usd ?? 0;
+		if ((u.actual_cost_usd ?? 0) > 0) paidCalls++;
 		// Pinned-to-A estimate: same tokens, A's prices, and A's cache assumed warm on everything
 		// that was already in the previous prompt (a single model never loses its cache to a switch).
 		const prompt = u.tokens.input_uncached + u.tokens.cache_read + u.tokens.cache_write;
@@ -60,7 +65,8 @@ export function buildReceipt(records: TraceRecord[], policy: Policy, session: st
 		tokens: tok,
 		cache_hit_rate: promptTotal ? tok.cache_read / promptTotal : 0,
 		reference_cost_usd: cost,
-		actual_cost_usd: 0,
+		actual_cost_usd: actual,
+		paid_route_calls: paidCalls,
 		estimated_cost_pinned_to_A_usd: pinnedA,
 		estimated_cost_pinned_to_A_note:
 			"ESTIMATE: the same token counts priced at A's rates, assuming A's cache would have covered each previous prompt. Not a measured run.",
@@ -76,7 +82,7 @@ export function formatReceipt(r: Receipt): string {
 		`Routing receipt (policy ${r.policy_version}, engine ${r.engine})`,
 		`  Calls: ${r.calls}, switches: ${r.switches}, model mix: ${mix || "none"}`,
 		`  Cache hit rate: ${(r.cache_hit_rate * 100).toFixed(1)}%`,
-		`  Reference cost: $${r.reference_cost_usd.total.toFixed(4)} (uncached in $${r.reference_cost_usd.uncached_input.toFixed(4)}, cached in $${r.reference_cost_usd.cached_input.toFixed(4)}, out $${r.reference_cost_usd.output.toFixed(4)}). Actually paid: $0 (free tiers).`,
+		`  Reference cost: $${r.reference_cost_usd.total.toFixed(4)} (uncached in $${r.reference_cost_usd.uncached_input.toFixed(4)}, cached in $${r.reference_cost_usd.cached_input.toFixed(4)}, out $${r.reference_cost_usd.output.toFixed(4)}). Actually paid: $${r.actual_cost_usd.toFixed(4)}${r.paid_route_calls ? ` (${r.paid_route_calls} call(s) on the paid OpenRouter fallback)` : " (free routes only)"}.`,
 		`  Staying pinned to A would have cost about $${r.estimated_cost_pinned_to_A_usd.toFixed(4)} (estimate).`,
 	].join("\n");
 }

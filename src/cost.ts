@@ -4,7 +4,8 @@
 //   switch = whole prefix x the new model's cache-write price (its cache is empty) + expected output x output price
 //
 // The cache counts as warm only if the last call was on the same model, the gap since that call is
-// shorter than the model's cache lifetime, and no compaction happened in between.
+// shorter than the model's cache lifetime, no compaction happened in between, and the call goes to
+// the same route (provider) as before: a fallback from NVIDIA to OpenRouter starts a cold cache.
 
 import type { CostEstimate, ModelSpec, SessionFeatures, Tier } from "./types.ts";
 
@@ -18,6 +19,7 @@ export function isCacheWarm(f: SessionFeatures, onTier: Tier, spec: ModelSpec): 
 		f.secondsSinceLastCall !== null &&
 		f.secondsSinceLastCall < spec.cacheLifetimeSeconds &&
 		!f.compactedSinceLastCall &&
+		!f.routeChangedSinceLastCall &&
 		f.lastPromptTokens > 0
 	);
 }

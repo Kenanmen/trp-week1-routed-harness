@@ -1,6 +1,6 @@
 # Design
 
-Pi 1.8.0 (`@earendil-works/pi-coding-agent`), Harbor 0.28.0, Harbor's Pi adapter extended by `harbor_adapter/copperline_pi.py`. Status on 10 December 2026: built and tested offline (unit tests and real Pi against a mock provider). Not yet run against the real providers.
+Pi 1.8.0 (`@earendil-works/pi-coding-agent`), Harbor 0.28.0, Harbor's Pi adapter extended by `harbor_adapter/copperline_pi.py`. Model pool changed on 11 December 2026 to Gemini 3.5 Flash-Lite (A) and Nemotron 3.5 Lightning (B, NVIDIA first, then OpenRouter). Status: built and tested offline (unit tests and real Pi against a mock provider). Not yet run against the real providers.
 
 ## How a call is routed
 The plugin registers a virtual model, `copperline/auto`. Pi calls its `route()` before **every** LLM request, and the router answers with a physical model and a thinking level. No Pi code is patched, and the request body is never rewritten.
@@ -35,14 +35,14 @@ The cache counts as warm only if all four hold: the last call was on the same mo
 Prefix size is the last reported prompt + output, plus about 4 characters per token for the messages that came after it. Every decision logs `stayUsd`, `switchUsd` and `breakEvenCalls`. Every usage record logs the reported cached and uncached tokens and compares them with the estimate (`estimate_check`).
 
 **Worked example** (60K-token prefix, warm, 1K tokens out):
-- Staying on B costs $0.0080. Switching to A costs $0.0975, about 12 times more, and never pays back on cost. Step-ups therefore happen only on trouble signals or floors.
-- Staying on A costs $0.0120. Switching down to B costs $0.0170 and pays back after about 2 calls, which is why step-down is allowed at a ratio of 3 or less.
+- Staying on B costs $0.00076. Switching to A costs $0.0205, about 27 times more, and never pays back on cost. Step-ups therefore happen only on trouble signals or floors.
+- Staying on A costs $0.0043. Switching down to B costs $0.0032, which is cheaper even on the first call, so a step-down is limited only by the clean-turn and confidence rules.
 
 ## What each switch loses
 These are logged in `switch_loses` on each switched decision:
 - the warm prompt cache;
 - the old model's thinking blocks, which Pi drops after a switch;
-- provider-specific tool-call and reasoning formatting, plus thought signatures (Google and OpenRouter serialise these differently);
+- provider-specific tool-call and reasoning formatting, plus thought signatures (Google, NVIDIA and OpenRouter serialise these differently);
 - for a sub-task, the parent's history.
 
 Changing effort does not change the prompt prefix, so we expect it to keep the cache. This is not yet verified, and the logs will check it (`cache_read` on the first call after an effort change).
@@ -58,16 +58,19 @@ Pi's compaction rewrites the history into a summary, so the cached prefix no lon
 
 The same test shows that `COPPERLINE_AUTOSELECT=1` hands a session started on a physical model over to the router before the first request, which is how Harbor runs Best. Because routing goes through `route()`, every request is routed by construction. `pi.setModel()` is used only by `/route off` and `/route on`.
 
-## Provider errors and keys (`src/keys.ts`)
-- Keys come only from environment variables (`.env` is git-ignored). Records name a key by its slot, such as `google#2`, never by value.
-- **429:** the key cools down (Retry-After, or 5/15/45 s) and the next key is used. If every key is cooling, the work moves to the other provider, unless a floor forbids it.
+## Routes, provider errors and keys (`src/keys.ts`, `Router.pickRoute`)
+- Each tier lists routes in order. A has one route, Google. B has three: NVIDIA (free), then OpenRouter `:free`, then OpenRouter paid (only while `allow_paid_routes` is true).
+- Every route has its own key pool. A 429 on OpenRouter's free listing therefore does not block its paid listing.
+- Keys come only from environment variables (`.env` is git-ignored). Records name a key by its slot, such as `nvidia#2`, never by value.
+- **429:** the key cools down (Retry-After, or 5/15/45 s), and the next key of the route is used. Then the next route. If the tier has no route left, the work moves to the other tier, unless a floor forbids it.
 - **503:** after 2 in a row on one key, the next key is used.
-- **413:** the work switches provider.
+- **413:** the work moves to the other tier.
+- A move to a backup route keeps the model but counts the cache as cold (`routeChangedSinceLastCall`), and the record says so.
 - Pi's own cache-warming requests are stopped, because they would spend free-tier quota.
 - Google counts free-tier quota per project and OpenRouter counts it per account, so extra keys add quota only when they come from different projects or accounts.
 
 ## Cost reporting
-- Actual spend is $0, because every call uses a free tier.
+- Actual spend is $0 on free routes. A call on the paid OpenRouter route records its cost in `actual_cost_usd`, and the receipt sums it.
 - Reference cost is the provider-reported tokens × the published paid prices in `policy.yaml`, split into uncached input, cached input and output.
 - The receipt's "pinned to A" figure is an estimate: the same tokens at A's prices, assuming A's cache had covered each previous prompt.
 

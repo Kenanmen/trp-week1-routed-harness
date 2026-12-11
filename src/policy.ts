@@ -7,11 +7,18 @@ import { estimateStayVsSwitch, isCacheWarm, switchToStayRatio } from "./cost.ts"
 import type { Effort, EngineAdvice, Floor, ModelSpec, Policy, PolicyDecision, SessionFeatures, Tier } from "./types.ts";
 
 function modelFrom(tier: Tier, m: any): ModelSpec {
+	const routes = (m.routes ?? [{ provider: m.provider, id: m.id, paid: false }]).map((r: any) => ({
+		provider: String(r.provider),
+		id: String(r.id),
+		paid: Boolean(r.paid),
+	}));
+	if (!routes.length) throw new Error(`policy: models.${tier} needs at least one route`);
 	return {
 		tier,
 		label: String(m.label),
-		provider: String(m.provider),
-		id: String(m.id),
+		routes,
+		provider: routes[0].provider,
+		id: routes[0].id,
 		priceChecked: String(m.price_checked),
 		input: Number(m.input),
 		cachedInput: Number(m.cached_input),
@@ -28,6 +35,7 @@ export function parsePolicy(text: string): Policy {
 	const p: Policy = {
 		version: String(y.version),
 		models: { A: modelFrom("A", y.models.A), B: modelFrom("B", y.models.B) },
+		allowPaidRoutes: Boolean(y.allow_paid_routes),
 		start: { tier: y.start.tier, effort: y.start.effort },
 		floors: (y.floors ?? []).map(
 			(f: any): Floor => ({ id: f.id, tier: f.tier, pathPatterns: f.path_patterns ?? [], reason: f.reason ?? "" }),
@@ -97,7 +105,7 @@ export interface DecideInput {
 	features: SessionFeatures;
 	advice: EngineAdvice;
 	routingOff: boolean;
-	/** True when every key of the current tier's provider is cooling down after 429s. */
+	/** True when every route of the current tier has all its keys cooling down (or has no keys). */
 	currentKeysExhausted: boolean;
 }
 
@@ -143,9 +151,9 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 	}
 
 	if (f.retryError === "413") {
-		pick(other, "error-413", "The provider said the request is too large; retrying will not help, so switch provider.");
+		pick(other, "error-413", "The provider said the request is too large; retrying will not help, so switch to the other tier.");
 	} else if (input.currentKeysExhausted) {
-		pick(other, "error-keys-exhausted", "Every key of this provider is rate-limited (429); use the other provider until one recovers.");
+		pick(other, "error-keys-exhausted", "Every route of this tier is rate-limited (429) or has no key; use the other tier until one recovers.");
 	} else if (f.prefixTokens > 0.9 * policy.models.B.contextWindow && current === "B") {
 		pick("A", "context-fit", "The conversation no longer fits the cheap model's context window.");
 	} else if (signal && current === "B") {

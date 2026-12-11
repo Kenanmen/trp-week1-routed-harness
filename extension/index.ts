@@ -6,7 +6,7 @@
 //   subtask tool                second routing level: fresh context with a written spec
 //
 // Environment (keys are never written anywhere by this plugin):
-//   GEMINI_API_KEYS / GEMINI_API_KEY, OPENROUTER_API_KEYS / OPENROUTER_API_KEY
+//   GEMINI_API_KEYS / GEMINI_API_KEY, NVIDIA_API_KEYS / NVIDIA_API_KEY, OPENROUTER_API_KEYS / OPENROUTER_API_KEY
 //   COPPERLINE_ENGINE=rules|logistic   COPPERLINE_ROUTING=off   COPPERLINE_PIN=A|B
 //   COPPERLINE_POLICY=path             COPPERLINE_TRACE_DIR=dir (default ./traces)
 
@@ -37,6 +37,7 @@ export default function (pi: ExtensionAPI) {
 	const level = process.env.COPPERLINE_LEVEL === "subtask" ? "subtask" : "call";
 	let router: Router | null = null;
 	let pendingProvider: string | null = null;
+	let pendingRouteKey: string | null = null;
 	let pendingKey: string | null = null;
 
 	function getRouter(ctx: ExtensionContext): Router {
@@ -74,6 +75,7 @@ export default function (pi: ExtensionAPI) {
 			const model = ctx.modelRegistry.find(res.provider, res.model);
 			if (!model) throw new Error(`copperline: ${res.provider}/${res.model} is not in Pi's model catalog`);
 			pendingProvider = res.provider;
+			pendingRouteKey = res.routeKey;
 			pendingKey = res.key;
 			// Make Pi's own key lookup see the chosen key too (belt and braces with the header hook).
 			const envName = PROVIDER_ENV[res.provider]?.single;
@@ -102,9 +104,9 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("after_provider_response", (event, ctx) => {
-		if (!router || !pendingProvider) return;
+		if (!router || !pendingRouteKey) return;
 		const ra = (event.headers as Record<string, string | undefined>)?.["retry-after"];
-		router.onProviderStatus(pendingProvider, event.status, ra);
+		router.onProviderStatus(pendingRouteKey, event.status, ra);
 	});
 
 	pi.on("message_end", (event, ctx) => {

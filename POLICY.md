@@ -1,18 +1,25 @@
-# Copperline routing policy, version 1.0.0
+# Copperline routing policy, version 1.1.0
 
 The rules live in one file, [`policy/policy.yaml`](policy/policy.yaml). This page explains each one in plain words. The name in brackets is what appears as `rule` in every decision record in `traces/`, so you can find each rule in action.
 
 **How a decision is made.** Before every call to a model, a decision engine looks at the session and *suggests* a model. The engine's answer is only advice. The rules below then decide. Floors are checked last, so no engine answer and no sentence in the task can push work below a floor.
 
 ## 1. Allowed models
-Only these two models are ever called. Prices are the published paid prices, checked on 10 December 2026. On free tiers we pay $0, so these prices are used only to report what the same work would have cost.
+Only these two models are ever called. Prices are reference prices per 1M tokens. On free routes we pay $0, and the prices only report what the same work would have cost. Changed on 11 December 2026 (version 1.1.0) to models with higher free quotas.
 
-| Tier | Model | Provider | Input | Cached input | Output (per 1M tokens) |
-|---|---|---|---|---|---|
-| A (strong) | Gemini 4 Hydrogen | Google AI Studio | $1.50 | $0.075 | $7.50 |
-| B (cheap) | Nemotron 3 Ultra (`:free`) | OpenRouter | $0.25 | $0.10 | $2.00 |
+| Tier | Model | Input | Cached input | Output |
+|---|---|---|---|---|
+| A (strong) | Gemini 3.5 Flash-Lite (Google AI Studio) | $0.30 | $0.03 | $2.50 |
+| B (cheap) | Nemotron 3.5 Lightning | $0.05 | $0.01 | $0.16 |
 
-A costs 6 times B on input and 3.75 times on output. The Nemotron price is OpenRouter's headline listing (provider KT). Other providers list it at up to $0.75 in and $3.30 out.
+A costs 6 times B on input and about 15 times on output. **Unverified:** these prices come from Pi 1.8.0's model catalog. Google's figures agree with a second source (getmaxim.ai, 9 December). For B, another lookup showed OpenRouter at $0.02 in and $0.10 out. Both versions pass the 3x rule. Check both pricing pages before the final runs.
+
+**How B is reached, in order** [`chosen.provider` in each record]:
+1. NVIDIA's own free API (build.nvidia.com), model `nvidia/nemotron-3.5-lightning-30b-a3b`.
+2. If every NVIDIA key is rate-limited, OpenRouter's free listing, `nvidia/nemotron-3.5-lightning:free`.
+3. If that is out too, OpenRouter's **paid** listing, `nvidia/nemotron-3.5-lightning`. This costs real money. It is allowed only while `allow_paid_routes` is `true`, and every paid call is recorded with its `actual_cost_usd`.
+
+Moving to a backup route keeps the same model but loses the prompt cache, because a different provider serves it.
 
 ## 2. Where work starts [`start`, `subtask-start`]
 Every task, and every sub-task, starts on **B** at medium effort.
@@ -45,9 +52,9 @@ A switch throws away the warm cache, so the first call on the new model pays ful
 If the conversation grows past 90% of B's 262K-token window, the work moves to A, which has a 1M-token window.
 
 ## 9. Provider errors [`error-413`, `error-keys-exhausted`]
-- **429 (rate limit):** wait (Retry-After, or 5, 15 then 45 seconds) and use the next key of the same provider. If every key is cooling down, use the other provider, unless a floor forbids it.
+- **429 (rate limit):** wait (Retry-After, or 5, 15 then 45 seconds) and use the next key of the same route. If every key is cooling down, use the tier's next route (see rule 1). If every route is out, use the other tier, unless a floor forbids it.
 - **503 (overloaded):** retry on the same key. After 2 in a row, use the next key.
-- **413 (request too large):** switch provider, because retrying will not help.
+- **413 (request too large):** switch to the other tier, because retrying will not help.
 
 ## 10. The off switch [`off-switch`]
 Typing `/route off` (or setting `COPPERLINE_ROUTING=off`) pins every call to **A**, the model Copperline runs today. `/route on` turns routing back on.

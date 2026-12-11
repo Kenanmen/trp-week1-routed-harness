@@ -1,6 +1,6 @@
 # Copperline router for Pi
 
-A Pi plugin that decides, call by call and sub-task by sub-task, whether the next piece of work runs on a strong model (A, Gemini 4 Hydrogen) or a cheap one (B, Nemotron 3 Ultra). It prices every switch against the warm cache before it happens, and it logs every decision. An engineer can read it with `/route` and switch it off with `/route off`.
+A Pi plugin that decides, call by call and sub-task by sub-task, whether the next piece of work runs on a strong model (A, Gemini 3.5 Flash-Lite) or a cheap one (B, Nemotron 3.5 Lightning). It prices every switch against the warm cache before it happens, and it logs every decision. An engineer can read it with `/route` and switch it off with `/route off`.
 
 Built for TRP2 Week 1, "The Routed Harness". The rules are in [POLICY.md](POLICY.md) and the design is in [DESIGN.md](DESIGN.md).
 
@@ -22,16 +22,17 @@ scripts/run-harbor.sh Best                       # all 5 held-out tasks in HELDO
 scripts/run-harbor.sh A HELDOUT.md copier-org__copier-2646   # just one task
 ```
 The script reads the task ids from the hub links in `HELDOUT.md` (left exactly as shared) and runs `harbor run -t swe-rebench/<id>` for each, with its own job folder `runs/<config>/<id>/`.
-- **A** runs Pi pinned to Gemini 4 Hydrogen.
-- **B** runs Pi pinned to Nemotron 3 Ultra.
+- **A** runs Pi pinned to Gemini 3.5 Flash-Lite (Google AI Studio).
+- **B** runs Pi pinned to Nemotron 3.5 Lightning: NVIDIA's free API first, then OpenRouter's free listing, then OpenRouter's **paid** listing as a last resort (real money, recorded as `actual_cost_usd`).
 - **Best** runs the router with the engine in `ENGINE` (default `rules`).
 - A and B load the plugin in pinned mode (`COPPERLINE_PIN`), so all three configurations use the same key rotation and the same usage records. The plugin never switches models in A or B.
+- No turn cap: Harbor's `max_turns` is not set.
 - Traces land in `runs/<config>/…/agent/copperline/*.jsonl`.
 
 ## Environment variables
 | Variable | Meaning |
 |---|---|
-| `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS` | Comma-separated keys. Never commit them. |
+| `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`, `OPENROUTER_API_KEYS` | Comma-separated keys. Never commit them. |
 | `COPPERLINE_ENGINE` | `rules` (default) or `logistic` |
 | `COPPERLINE_ROUTING=off` | Pins every call to A |
 | `COPPERLINE_PIN=A` or `COPPERLINE_PIN=B` | Pinned configurations, with the same logging |

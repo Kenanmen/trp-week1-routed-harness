@@ -3,18 +3,24 @@
 
 import { randomUUID } from "node:crypto";
 import { callCostUsd } from "./cost.ts";
-import { KeyPool } from "./keys.ts";
+import { KeyPool, PROVIDER_ENV } from "./keys.ts";
 import { decide } from "./policy.ts";
 import { buildReceipt, explainLatest, formatReceipt, type Receipt } from "./receipt.ts";
 import { classifyError, extractFeatures, newMemory, updateCleanTurns, type Msg, type RouterMemory } from "./signals.ts";
 import { switchLosses, TraceWriter, type DecisionRecord } from "./trace.ts";
-import type { DecisionEngine, Effort, Policy, RequestReason, Tier } from "./types.ts";
+import type { DecisionEngine, Effort, Policy, RequestReason, Route, Tier } from "./types.ts";
+
+export function routeKey(r: Route): string {
+	return `${r.provider}:${r.id}`;
+}
 
 export interface RouteResult {
 	tier: Tier;
 	effort: Effort;
 	provider: string;
 	model: string;
+	routeKey: string;
+	paid: boolean;
 	keySlot: string | null;
 	key: string | null;
 	decisionId: string;
@@ -41,7 +47,7 @@ export class Router {
 	routingOff: boolean;
 	pinTier: Tier | null;
 	private opts: RouterOptions;
-	private pending: { rec: DecisionRecord; startedAt: number } | null = null;
+	private pending: { rec: DecisionRecord; startedAt: number; route: Route } | null = null;
 
 	constructor(policy: Policy, engine: DecisionEngine, opts: RouterOptions) {
 		this.policy = policy;
@@ -50,14 +56,32 @@ export class Router {
 		this.routingOff = Boolean(opts.routingOff);
 		this.pinTier = opts.pinTier ?? null;
 		this.trace = new TraceWriter(opts.traceDir, opts.session);
-		const providers = new Set([policy.models.A.provider, policy.models.B.provider]);
+		// One key pool per route, so a 429 on OpenRouter's free listing does not block its paid listing.
 		this.pools = {};
-		for (const p of providers) this.pools[p] = KeyPool.fromEnv(p, policy.backoffSeconds, opts.env);
-		this.event("start", `policy ${policy.version}, engine ${engine.name}, routing ${this.routingOff ? "off" : "on"}${this.pinTier ? `, pinned to ${this.pinTier}` : ""}, keys ${Object.values(this.pools).map((k) => `${k.provider}:${k.size}`).join(" ")}`);
+		for (const t of ["A", "B"] as Tier[]) {
+			for (const r of policy.models[t].routes) this.pools[routeKey(r)] = KeyPool.fromEnv(r.provider, policy.backoffSeconds, opts.env);
+		}
+		this.event(
+			"start",
+			`policy ${policy.version}, engine ${engine.name}, routing ${this.routingOff ? "off" : "on"}${this.pinTier ? `, pinned to ${this.pinTier}` : ""}, keys ${Object.entries(this.pools).map(([k, p]) => `${k}=${p.size}`).join(" ")}, paid routes ${policy.allowPaidRoutes ? "allowed" : "off"}`,
+		);
 	}
 
 	event(event: string, detail: string): void {
 		this.trace.write({ type: "event", ts: new Date().toISOString(), session: this.opts.session, event, detail });
+	}
+
+	/** First route of `tier` that is allowed and has a key free now; null if none. */
+	pickRoute(tier: Tier, now: number): { route: Route; slot: number; key: string; label: string } | null {
+		for (const route of this.policy.models[tier].routes) {
+			if (route.paid && !this.policy.allowPaidRoutes) continue;
+			// Providers this plugin has no key settings for (e.g. a local test endpoint): Pi manages the key.
+			if (!PROVIDER_ENV[route.provider]) return { route, slot: 0, key: "", label: `${route.provider}#pi` };
+			const pool = this.pools[routeKey(route)];
+			const p = pool?.pick(now);
+			if (p) return { route, slot: p.slot, key: p.key, label: pool.label(p.slot) };
+		}
+		return null;
 	}
 
 	/** Called before every LLM request. */
@@ -68,22 +92,25 @@ export class Router {
 		}
 		if (this.mem.lastTier !== null) updateCleanTurns(messages, this.mem);
 		const retryError = reason === "retry" ? classifyError(failedError) : null;
+		const currentTierPreview = this.mem.lastTier ?? (reason === "subtask" ? this.policy.subtasks.startTier : this.policy.start.tier);
+		const currentRoute = this.pickRoute(currentTierPreview, now);
+		this.mem.routeChangedSinceLastCall =
+			this.mem.lastRouteKey !== null && currentRoute !== null && routeKey(currentRoute.route) !== this.mem.lastRouteKey;
 		const f = extractFeatures(messages, this.mem, reason, retryError, now, this.policy.stepUp.explorationGraceTurns);
 		const advice = this.engine.suggest(f);
-		const currentTier = this.mem.lastTier ?? this.policy.start.tier;
-		const currentPool = this.pools[this.policy.models[currentTier].provider];
 		let d = decide(this.policy, {
 			features: f,
 			advice,
 			routingOff: this.routingOff,
-			currentKeysExhausted: currentPool ? currentPool.allCoolingDown(now) : false,
+			currentKeysExhausted: currentRoute === null,
 		});
 		if (this.pinTier && !this.routingOff) {
 			d = { ...d, tier: this.pinTier, rule: "pinned", ruleText: `This run is pinned to ${this.pinTier} (configuration ${this.pinTier}).`, switched: false };
 		}
 		const spec = this.policy.models[d.tier];
-		const pool = this.pools[spec.provider];
-		const picked = pool?.pick(now) ?? null;
+		const picked = this.pickRoute(d.tier, now);
+		// No route has a key free: send to the first allowed route anyway and let Pi's retry report it.
+		const route = picked?.route ?? spec.routes.find((r) => !r.paid || this.policy.allowPaidRoutes) ?? spec.routes[0];
 		const rec: DecisionRecord = {
 			type: "decision",
 			ts: new Date(now).toISOString(),
@@ -95,25 +122,29 @@ export class Router {
 			reason,
 			engine: { name: this.engine.name, inputs: { ...f, pathsInTaskText: f.pathsInTaskText.map((t) => t.slice(0, 200)) }, output: advice },
 			policy: { version: this.policy.version, rule: d.rule, rule_text: d.ruleText, floor_tier: d.floorTier },
-			previous: { tier: this.mem.lastTier, model: this.mem.lastTier ? this.policy.models[this.mem.lastTier].id : null },
-			chosen: { tier: d.tier, provider: spec.provider, model: spec.id, effort: d.effort, key_slot: picked ? pool.label(picked.slot) : null },
+			previous: { tier: this.mem.lastTier, model: this.mem.lastRouteKey },
+			chosen: { tier: d.tier, provider: route.provider, model: route.id, effort: d.effort, key_slot: picked?.label ?? null, paid_route: route.paid },
 			switched: d.switched,
 			estimate: d.estimate,
 			switch_loses: d.switched
-				? switchLosses(this.policy.models[this.mem.lastTier!].provider, spec.provider, reason, d.estimate?.cacheWarm ?? false)
+				? switchLosses(this.mem.lastRouteKey?.split(":")[0] ?? null, route.provider, reason, d.estimate?.cacheWarm ?? false)
 				: reason === "subtask"
-					? switchLosses("parent", spec.provider, reason, false)
-					: [],
+					? switchLosses("parent", route.provider, reason, false)
+					: this.mem.routeChangedSinceLastCall && this.mem.lastRouteKey !== routeKey(route)
+						? [`the prompt cache on ${this.mem.lastRouteKey} (same model, fallback route ${routeKey(route)} after rate limits)`]
+						: [],
 		};
 		this.trace.write(rec);
-		this.pending = { rec, startedAt: now };
+		this.pending = { rec, startedAt: now, route };
 		if (d.switched) this.mem.cleanTurnsOnCurrentTier = 0;
 		this.mem.callIndex++;
 		return {
 			tier: d.tier,
 			effort: d.effort,
-			provider: spec.provider,
-			model: spec.id,
+			provider: route.provider,
+			model: route.id,
+			routeKey: routeKey(route),
+			paid: route.paid,
 			keySlot: rec.chosen.key_slot,
 			key: picked?.key ?? null,
 			decisionId: rec.decision_id,
@@ -145,18 +176,22 @@ export class Router {
 			ts: new Date(now).toISOString(),
 			session: this.opts.session,
 			decision_id: p.rec.decision_id,
-			provider: msg.provider ?? spec.provider,
-			model: msg.model ?? spec.id,
+			provider: msg.provider ?? p.route.provider,
+			model: msg.model ?? p.route.id,
+			route: routeKey(p.route),
 			stop_reason: msg.stopReason ?? "unknown",
 			...(failed ? { error: msg.errorMessage ?? "error" } : {}),
 			tokens: { input_uncached: u.input, cache_read: u.cacheRead, cache_write: u.cacheWrite, output: u.output },
 			latency_ms: latency,
 			reference_cost_usd: { uncached_input: uncached, cached_input: cached, output: out, total: uncached + cached + out },
-			actual_cost_usd: 0,
+			// Free routes cost $0. A paid route is charged at its listed price (= B's reference price).
+			actual_cost_usd: p.route.paid ? uncached + cached + out : 0,
 			estimate_check: estimated === null ? null : { estimated_usd: estimated, reported_usd: reportedInput, cache_hit: u.cacheRead > 0 },
 		});
 		if (failed) return;
 		this.mem.lastTier = tier;
+		this.mem.lastRouteKey = routeKey(p.route);
+		this.mem.routeChangedSinceLastCall = false;
 		this.mem.lastCallAt = now;
 		this.mem.lastPromptTokens = u.input + u.cacheRead + u.cacheWrite;
 		this.mem.outputs.push(u.output);
@@ -170,8 +205,8 @@ export class Router {
 		this.event("compaction", `Pi compacted the context (${reason}); treating the prompt cache as cold`);
 	}
 
-	onProviderStatus(provider: string, status: number, retryAfter: string | undefined, now = Date.now()): void {
-		const pool = this.pools[provider];
+	onProviderStatus(routeKeyOrProvider: string, status: number, retryAfter: string | undefined, now = Date.now()): void {
+		const pool = this.pools[routeKeyOrProvider];
 		if (!pool) return;
 		const ra = retryAfter !== undefined && /^\d+(\.\d+)?$/.test(retryAfter) ? Number(retryAfter) : undefined;
 		const note = pool.onStatus(status, now, ra);

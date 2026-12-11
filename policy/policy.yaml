@@ -1,36 +1,47 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.0.0
-updated: 2026-12-10
+version: 1.1.0
+updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
-#    Prices are reference prices in US dollars per 1 million tokens (we pay $0 on free tiers).
+#    Prices are reference prices in US dollars per 1 million tokens. Free routes cost us $0;
+#    the reference price says what the same tokens would cost at the published paid rate.
+#    Each tier lists its routes in order: the router uses the first route that has a key free.
+#    Changed 2026-12-11 (Kenan): new pool, Gemini 3.5 Flash-Lite (A) and Nemotron 3.5 Lightning (B).
 models:
   A:
     label: strong
-    provider: google
-    id: gemini-4-hydrogen
-    price_checked: 2026-12-10 (ai.google.dev/gemini-api/docs/pricing, paid tier, standard)
-    input: 1.50
-    cached_input: 0.075
-    cache_write: 1.50        # implicit caching: no separate write fee, the first read is billed as normal input
-    output: 7.50
+    price_checked: "2026-12-11, UNVERIFIED against Google's page: Pi 1.8.0 catalog and getmaxim.ai (12-09) agree"
+    input: 0.30
+    cached_input: 0.03
+    cache_write: 0.30        # implicit caching: no separate write fee, the first read is billed as normal input
+    output: 2.50
     cache_lifetime_seconds: 300   # ASSUMPTION: Google does not publish an implicit-cache lifetime; checked against logs
-    context_window: 1000000
+    context_window: 1048576
     efforts: [low, medium, high]
+    routes:
+      - { provider: google, id: gemini-3.5-flash-lite, paid: false }
   B:
     label: cheap
-    provider: openrouter
-    id: nvidia/nemotron-3-ultra-550b-a55b:free
-    price_checked: 2026-12-10 (openrouter.ai model page, headline listing, provider KT)
-    input: 0.25
-    cached_input: 0.10
-    cache_write: 0.25        # no write premium listed
-    output: 2.00
-    cache_lifetime_seconds: 300   # ASSUMPTION: not published for this listing
-    context_window: 262000
-    efforts: [low, medium, high]
+    price_checked: "2026-12-11, UNVERIFIED: OpenRouter paid listing as in Pi 1.8.0 catalog ($0.05/$0.01/$0.16); coordinator saw $0.02/$0.10"
+    input: 0.05
+    cached_input: 0.01
+    cache_write: 0.05        # no write premium listed
+    output: 0.16
+    cache_lifetime_seconds: 300   # ASSUMPTION: not published
+    context_window: 262144   # NVIDIA NIM route limit (OpenRouter lists 1M)
+    efforts: [low, medium, high]   # NVIDIA NIM ignores effort for this model (Pi catalog: supportsReasoningEffort false)
+    routes:
+      # First choice: NVIDIA's own free API (build.nvidia.com, about 40 requests a minute, UNVERIFIED).
+      - { provider: nvidia, id: nvidia/nemotron-3.5-lightning-30b-a3b, paid: false }
+      # Backup 1: OpenRouter's free listing (reported 50 requests a day per account).
+      - { provider: openrouter, id: "nvidia/nemotron-3.5-lightning:free", paid: false }
+      # Backup 2: OpenRouter's PAID listing. Costs real money; used only when both free routes are out.
+      - { provider: openrouter, id: nvidia/nemotron-3.5-lightning, paid: true }
+
+# Paid routes may be used only if this is true (Kenan, 2026-12-11: yes, as a last resort for B).
+allow_paid_routes: true
 
 # 2. Where every task starts.
 start:
@@ -81,9 +92,9 @@ no_switch:
 
 # 9. Errors from providers.
 errors:
-  rate_limited_429: back off, then use the next key of the same provider; if every key is cooling down, use the other tier unless a floor forbids it
+  rate_limited_429: back off, then use the next key of the same route; if every key is cooling down, use the tier's next route; if every route is out, use the other tier unless a floor forbids it
   overloaded_503: retry twice on the same key, then use the next key
-  too_large_413: switch to the other provider (retrying will not help)
+  too_large_413: switch to the other tier (retrying will not help)
   backoff_seconds: [5, 15, 45]
 
 # 10. The off switch. `/route off` or COPPERLINE_ROUTING=off pins every call to this tier.

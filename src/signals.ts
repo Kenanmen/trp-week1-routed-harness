@@ -106,6 +106,8 @@ export interface RouterMemory {
 	lastPromptTokens: number;
 	outputs: number[];
 	compactedSinceLastCall: boolean;
+	lastRouteKey: string | null;
+	routeChangedSinceLastCall: boolean;
 	spentUsd: number;
 	latencyA: number[];
 	cleanTurnsOnCurrentTier: number;
@@ -120,6 +122,8 @@ export function newMemory(): RouterMemory {
 		lastPromptTokens: 0,
 		outputs: [],
 		compactedSinceLastCall: false,
+		lastRouteKey: null,
+		routeChangedSinceLastCall: false,
 		spentUsd: 0,
 		latencyA: [],
 		cleanTurnsOnCurrentTier: 0,
@@ -188,6 +192,7 @@ export function extractFeatures(
 		secondsSinceLastCall: mem.lastCallAt === null ? null : (now - mem.lastCallAt) / 1000,
 		lastTier: mem.lastTier,
 		compactedSinceLastCall: mem.compactedSinceLastCall,
+		routeChangedSinceLastCall: mem.routeChangedSinceLastCall,
 		failedCommandsRecent: recent.filter(isFailedCommand).length,
 		failingTestRunsInARow: failingInARow,
 		lastTestRunPassed: tests.length ? tests[tests.length - 1] === "pass" : null,

@@ -9,9 +9,10 @@ import { features, policy } from "./helpers.ts";
 const alwaysB: EngineAdvice = { engine: "fake", tier: "B", effort: "low", confidence: 1, why: "always cheap" };
 
 test("policy file loads with both models and a version", () => {
-	assert.equal(policy.version, "1.0.0");
-	assert.equal(policy.models.A.id, "gemini-4-hydrogen");
-	assert.equal(policy.models.B.provider, "openrouter");
+	assert.equal(policy.version, "1.1.0");
+	assert.equal(policy.models.A.id, "gemini-3.5-flash-lite");
+	assert.equal(policy.models.B.routes[0].provider, "nvidia");
+	assert.deepEqual(policy.models.B.routes.map((r) => r.paid), [false, false, true]);
 	// The pool rule: >= 3x gap on input and output.
 	assert.ok(policy.models.A.input / policy.models.B.input >= 3);
 	assert.ok(policy.models.A.output / policy.models.B.output >= 3);

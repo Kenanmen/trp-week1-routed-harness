@@ -21,6 +21,7 @@ export function features(over: Partial<SessionFeatures> = {}): SessionFeatures {
 		secondsSinceLastCall: 10,
 		lastTier: "B",
 		compactedSinceLastCall: false,
+		routeChangedSinceLastCall: false,
 		failedCommandsRecent: 0,
 		failingTestRunsInARow: 0,
 		lastTestRunPassed: null,

@@ -15,8 +15,8 @@ cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
   "mock-b": {"baseUrl": "http://127.0.0.1:$PORT/v1", "api": "openai-completions", "apiKey": "mock", "models": [{"id": "model-b", "reasoning": true}]}
 }}
 JSON
-sed -e 's/provider: google/provider: mock-a/; s/id: gemini-4-hydrogen/id: model-a/' \
-    -e 's/provider: openrouter/provider: mock-b/; s#id: nvidia/nemotron-3-ultra-550b-a55b:free#id: model-b#' \
+sed -e 's#{ provider: google, id: gemini-3.5-flash-lite#{ provider: mock-a, id: model-a#' \
+    -e 's#{ provider: nvidia, id: nvidia/nemotron-3.5-lightning-30b-a3b#{ provider: mock-b, id: model-b#' \
     "$ROOT/policy/policy.yaml" > "$WORK/policy.yaml"
 python3 "$HERE/mock_provider.py" "$PORT" "$WORK/mock-requests.jsonl" & MOCK=$!
 trap 'kill $MOCK 2>/dev/null || true' EXIT
