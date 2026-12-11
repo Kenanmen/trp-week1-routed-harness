@@ -1,7 +1,7 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.4.0
+version: 1.5.0
 updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
@@ -127,3 +127,9 @@ subtasks:
   start_tier: B
   # The floor check runs on the paths in the spec, so a sub-task on payments/ code still gets A.
   max_spec_tokens: 4000
+  # Limits (added 1.5.0 after a sub-task on fusesoc ran 843 calls without returning). When one is hit,
+  # the parent stops the sub-task and gets its last message plus the reason, and carries on itself.
+  max_calls: 80                  # hard cap on model calls in one sub-task
+  max_seconds: 900               # wall-clock cap
+  max_turns_without_progress: 25 # no successful edit or passing test for this many turns
+  stop_turns_after_tests_pass: 8 # tests passed most recently and nothing changed for this many turns: done

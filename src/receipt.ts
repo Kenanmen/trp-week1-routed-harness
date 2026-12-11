@@ -25,6 +25,8 @@ export interface Receipt {
 	estimated_cost_pinned_to_A_basis: { cache_hit_share: number; cache_source: string; output_scale: number; output_source: string };
 	estimated_cost_pinned_to_A_note: string;
 	median_latency_ms: number;
+	/** Calls made by sub-tasks (their own traces hold the details); counted against this task's budget. */
+	subtasks: { count: number; calls: number; strong_calls: number; reference_cost_usd: number; actual_cost_usd: number; stopped: number };
 }
 
 export function buildReceipt(records: TraceRecord[], policy: Policy, session: string, engine: string): Receipt {
@@ -49,6 +51,15 @@ export function buildReceipt(records: TraceRecord[], policy: Policy, session: st
 		if ((u.actual_cost_usd ?? 0) > 0) paidCalls++;
 	}
 	const pinned = estimatePinnedToA(usage, policy);
+	const subs = records.filter((r) => (r as any).type === "subtask_usage") as any[];
+	const subtasks = {
+		count: subs.length,
+		calls: subs.reduce((s, r) => s + (r.calls ?? 0), 0),
+		strong_calls: subs.reduce((s, r) => s + (r.strong_calls ?? 0), 0),
+		reference_cost_usd: subs.reduce((s, r) => s + (r.reference_cost_usd ?? 0), 0),
+		actual_cost_usd: subs.reduce((s, r) => s + (r.actual_cost_usd ?? 0), 0),
+		stopped: subs.filter((r) => r.stopped_reason).length,
+	};
 	const promptTotal = tok.input_uncached + tok.cache_read + tok.cache_write;
 	const lat = usage.map((u) => u.latency_ms).sort((a, b) => a - b);
 	return {
@@ -70,6 +81,7 @@ export function buildReceipt(records: TraceRecord[], policy: Policy, session: st
 		estimated_cost_pinned_to_A_note:
 			"ESTIMATE: this run's prompts priced at A's rates, using A's measured cache-hit share and output length where the trace has them. A pinned run takes a different path (more or fewer calls), which no estimate from this trace can see. Not a measured run.",
 		median_latency_ms: lat.length ? lat[Math.floor(lat.length / 2)] : 0,
+		subtasks,
 	};
 }
 
@@ -83,6 +95,9 @@ export function formatReceipt(r: Receipt): string {
 		`  Cache hit rate: ${(r.cache_hit_rate * 100).toFixed(1)}%`,
 		`  Reference cost: $${r.reference_cost_usd.total.toFixed(4)} (uncached in $${r.reference_cost_usd.uncached_input.toFixed(4)}, cached in $${r.reference_cost_usd.cached_input.toFixed(4)}, out $${r.reference_cost_usd.output.toFixed(4)}). Actually paid: $${r.actual_cost_usd.toFixed(4)}${r.paid_route_calls ? ` (${r.paid_route_calls} call(s) on the paid OpenRouter fallback)` : " (free routes only)"}.`,
 		`  Staying pinned to A would have cost about $${r.estimated_cost_pinned_to_A_usd.toFixed(4)} (estimate; $${r.estimated_cost_pinned_to_A_range_usd.perfect_cache.toFixed(4)} with a perfect cache, $${r.estimated_cost_pinned_to_A_range_usd.no_cache.toFixed(4)} with none).`,
+		...(r.subtasks.count
+			? [`  Sub-tasks: ${r.subtasks.count} (${r.subtasks.stopped} stopped by the router), ${r.subtasks.calls} calls, ${r.subtasks.strong_calls} on A, reference cost $${r.subtasks.reference_cost_usd.toFixed(4)} (not included above; counted against this task's ceiling and budget).`]
+			: []),
 		`    Basis: cache share ${(r.estimated_cost_pinned_to_A_basis.cache_hit_share * 100).toFixed(0)}% from ${r.estimated_cost_pinned_to_A_basis.cache_source}; output x${r.estimated_cost_pinned_to_A_basis.output_scale.toFixed(2)} from ${r.estimated_cost_pinned_to_A_basis.output_source}. A pinned run can take a different number of calls.`,
 	].join("\n");
 }

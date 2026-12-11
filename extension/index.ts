@@ -10,7 +10,7 @@
 //   COPPERLINE_ENGINE=rules|logistic   COPPERLINE_ROUTING=off   COPPERLINE_PIN=A|B
 //   COPPERLINE_POLICY=path             COPPERLINE_TRACE_DIR=dir (default ./traces)
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -20,8 +20,9 @@ import { addGeminiSkipSignatures } from "../src/gemini-compat.ts";
 import { PROVIDER_ENV } from "../src/keys.ts";
 import { makeRetryingFetch } from "../src/rate-limit.ts";
 import { isAllowedModel, loadPolicy } from "../src/policy.ts";
+import { formatReceipt } from "../src/receipt.ts";
 import { Router } from "../src/router.ts";
-import { buildSpec, runChild } from "../src/subtask.ts";
+import { buildSpec, runChild, STOP_MARKER, subtaskStopReason } from "../src/subtask.ts";
 import type { RequestReason, Tier } from "../src/types.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -41,6 +42,38 @@ export default function (pi: ExtensionAPI) {
 	let pendingProvider: string | null = null;
 	let pendingRouteKey: string | null = null;
 	let pendingKey: string | null = null;
+	const startedAt = Date.now();
+	let stopSignalled = false;
+	let finalWritten = false;
+
+	// The receipt is rewritten after every call, so a run that is killed (Harbor's agent timeout, a
+	// parent stopping a sub-task) still leaves an up-to-date receipt. `final` also adds it to the trace.
+	function writeReceipt(final: boolean): string | null {
+		if (!router) return null;
+		if (!final && finalWritten) return null; // keep the finished receipt
+		finalWritten = final;
+		try {
+			const receipt = final ? router.receipt() : router.snapshot();
+			const text = formatReceipt(receipt) + (final ? "" : "\n  (written during the run; the run had not finished when this was saved)");
+			mkdirSync(traceDir, { recursive: true });
+			writeFileSync(join(traceDir, `${receipt.session}.receipt.txt`), text + "\n");
+			writeFileSync(join(traceDir, `${receipt.session}.receipt.json`), JSON.stringify(receipt, null, 2) + "\n");
+			return text;
+		} catch {
+			return null;
+		}
+	}
+	const onTerm = (sig: NodeJS.Signals) => {
+		router?.event("terminated", `received ${sig}; receipt written before exit`);
+		writeReceipt(false);
+		process.removeListener("SIGTERM", onTerm);
+		process.removeListener("SIGINT", onTerm);
+		// If nothing else (Pi) handles the signal, keep the default behaviour: exit.
+		if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
+	};
+	process.on("SIGTERM", onTerm);
+	process.on("SIGINT", onTerm);
+	process.on("exit", () => writeReceipt(false));
 
 	function getRouter(ctx: ExtensionContext): Router {
 		if (!router) {
@@ -53,6 +86,9 @@ export default function (pi: ExtensionAPI) {
 				level,
 				parentSession: process.env.COPPERLINE_PARENT_SESSION,
 			});
+			if (level === "subtask") {
+				router.seedFromParent(Number(process.env.COPPERLINE_PARENT_SPENT_USD ?? 0), Number(process.env.COPPERLINE_PARENT_STRONG_CALLS ?? 0));
+			}
 		}
 		return router;
 	}
@@ -98,6 +134,17 @@ export default function (pi: ExtensionAPI) {
 			}
 			const reason: RequestReason = level === "subtask" && r.mem.callIndex === 0 ? "subtask" : (request.reason as RequestReason);
 			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage);
+			// A sub-task ends itself when it stops making progress or hits its caps: it tells the parent
+			// (which stops the process and returns the last message) via a marker on stderr.
+			if (level === "subtask" && !stopSignalled && r.lastFeatures) {
+				const why = subtaskStopReason(policy.subtasks, r.lastFeatures, r.mem.callIndex, (Date.now() - startedAt) / 1000);
+				if (why) {
+					stopSignalled = true;
+					r.event("subtask-stop", why);
+					writeReceipt(false);
+					process.stderr.write(`${STOP_MARKER} ${why}\n`);
+				}
+			}
 			// Allowed-models rule: refuse anything the policy does not list.
 			if (!isAllowedModel(policy, res.provider, res.model)) throw new Error(`copperline: ${res.provider}/${res.model} is not an allowed model in policy ${policy.version}`);
 			const model = ctx.modelRegistry.find(res.provider, res.model);
@@ -149,7 +196,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("message_end", (event, ctx) => {
 		const m = event.message as any;
-		if (router && m?.role === "assistant") router.onAssistantMessage(m);
+		if (router && m?.role === "assistant") {
+			router.onAssistantMessage(m);
+			finalWritten = false;
+			writeReceipt(false);
+		}
 	});
 
 	pi.on("session_compact", (event, ctx) => {
@@ -164,10 +215,8 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_settled", (event, ctx) => {
 		if (!router) return;
-		const receipt = router.receipt();
-		const text = router.receiptText();
-		writeFileSync(join(traceDir, `${receipt.session}.receipt.txt`), text + "\n");
-		if (ctx.hasUI) ctx.ui.notify(text, "info");
+		const text = writeReceipt(true);
+		if (text && ctx.hasUI) ctx.ui.notify(text, "info");
 	});
 
 	pi.registerCommand("route", {
@@ -222,10 +271,23 @@ export default function (pi: ExtensionAPI) {
 				COPPERLINE_LEVEL: "subtask",
 				COPPERLINE_PARENT_SESSION: ctx.sessionManager.getSessionId?.() ?? "",
 				COPPERLINE_TRACE_DIR: traceDir,
+				// The task-wide cost ceiling and strong-call budget include what the parent already used.
+				COPPERLINE_PARENT_SPENT_USD: String(r.mem.spentUsd),
+				COPPERLINE_PARENT_STRONG_CALLS: String(r.mem.strongCalls),
 			};
-			const result = await runChild(spec, join(here, "index.ts"), env, ctx.cwd, signal);
-			r.event("subtask-end", `exit ${result.exitCode}`);
-			return { content: [{ type: "text", text: result.text }], details: { ok: result.ok, exitCode: result.exitCode } };
+			// Parent-side backstop, a little above the child's own checks, in case the child cannot stop itself.
+			const limits = { maxCalls: policy.subtasks.maxCalls + 5, maxSeconds: policy.subtasks.maxSeconds + 60 };
+			const result = await runChild(spec, join(here, "index.ts"), env, ctx.cwd, signal, limits);
+			const used = r.addSubtaskUsage(result.calls, result.stoppedReason);
+			r.event(
+				"subtask-end",
+				`exit ${result.exitCode}; ${used.calls} calls (${used.strongCalls} on A), reference $${used.referenceUsd.toFixed(4)} added to this task's spend${result.stoppedReason ? `; stopped: ${result.stoppedReason}` : ""}`,
+			);
+			writeReceipt(false);
+			return {
+				content: [{ type: "text", text: result.text }],
+				details: { ok: result.ok, exitCode: result.exitCode, calls: used.calls, stoppedReason: result.stoppedReason },
+			};
 		},
 	});
 }

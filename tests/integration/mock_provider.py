@@ -13,6 +13,9 @@ LOG = sys.argv[2] if len(sys.argv) > 2 else "mock-requests.jsonl"
 # RetryInfo). "minute" uses a per-minute quotaId and a 2s delay; "day" a per-day quotaId and "1s".
 MOCK_429 = os.environ.get("MOCK_429", "")
 STATE = {"gemini_calls": 0}
+# MOCK_SUBTASK=1: the parent's first call asks for the `subtask` tool; inside the sub-task (its prompt
+# holds the spec) the model loops forever on a harmless command without progress, like the fusesoc run.
+MOCK_SUBTASK = os.environ.get("MOCK_SUBTASK", "") == "1"
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -31,7 +34,19 @@ class H(BaseHTTPRequestHandler):
         prompt_tokens = prompt_chars // 4
         usage = {"prompt_tokens": prompt_tokens, "completion_tokens": 20, "total_tokens": prompt_tokens + 20,
                  "prompt_tokens_details": {"cached_tokens": max(0, prompt_tokens - 300) if n_tool_results else 0}}
-        if n_tool_results < 2:
+        in_subtask = "Sub-task spec" in json.dumps([m for m in msgs if m.get("role") == "user"])
+        if MOCK_SUBTASK and in_subtask:
+            delta = {"role": "assistant", "content": f"still looking ({n_tool_results})", "tool_calls": [{"index": 0, "id": f"call_s{n_tool_results}", "type": "function",
+                     "function": {"name": "bash", "arguments": json.dumps({"command": "true"})}}]}
+            finish = "tool_calls"
+        elif MOCK_SUBTASK and n_tool_results == 0:
+            delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_sub", "type": "function",
+                     "function": {"name": "subtask", "arguments": json.dumps({"goal": "Explore the code and implement the property", "done_when": "tests pass"})}}]}
+            finish = "tool_calls"
+        elif MOCK_SUBTASK:
+            delta = {"role": "assistant", "content": "Done."}
+            finish = "stop"
+        elif n_tool_results < 2:
             delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": f"call_{n_tool_results}", "type": "function",
                      "function": {"name": "bash", "arguments": json.dumps({"command": "false"})}}]}
             finish = "tool_calls"

@@ -34,6 +34,14 @@ The policy (`src/policy.ts`) takes the engine's advice as input and never needs 
 
 The spec is written to the trace as a `subtask-spec` event.
 
+**How a sub-task ends (1.5.0).** On fusesoc, a sub-task looped for 843 calls (744 turns without progress, tests already passing) until Harbor killed the agent at 3,000 s. Now the child checks before each call (`subtaskStopReason()`):
+- 80 calls;
+- 900 s;
+- 25 turns without progress;
+- or tests passed and nothing changed for 8 turns.
+
+When one is hit, it prints a stop marker. The parent stops the process and hands its own model the child's last message, the reason, and a note to check the working tree. The parent also has its own backstop: 85 calls or 960 s. The child starts with the parent's spend and strong calls, and its calls are added back afterwards (`subtask_usage` record), so the $1 ceiling and the 40-call A budget cover the whole task. The receipt is rewritten after every call and on SIGTERM, so a killed run still has one.
+
 **Where the plugin touches the outgoing request.** Two places. `before_provider_headers` sets the API-key header of the chosen key, and `route()` sets the same key in the process environment. `before_provider_request` adds Gemini's documented skip value to the thought-signature field of earlier tool calls that came from another model (see "What each switch loses"); it acts only on Gemini-format payloads and changes nothing else. Neither changes the message text, the system prompt or the tool list. There is no `context` or `context_with_system` handler. Outside sub-tasks, Pi's context is untouched.
 
 ## Stability and effort

@@ -1,4 +1,4 @@
-# Copperline routing policy, version 1.4.0
+# Copperline routing policy, version 1.5.0
 
 The rules live in one file, [`policy/policy.yaml`](policy/policy.yaml). This page explains each one in plain words. The name in brackets is what appears as `rule` in every decision record in `traces/`, so you can find each rule in action.
 
@@ -77,6 +77,14 @@ Requests that Pi makes outside the agent loop, such as writing a compaction summ
 
 ## 11. Sub-tasks
 A sub-task gets a written spec (its goal, what is already known, the files, and when it is done), up to 4,000 tokens. It does not get the full history. The floor check reads the spec, so a sub-task on `payments/` code still runs on A.
+
+**Limits (added in 1.5.0)** [`subtask-stop`]. A sub-task is stopped when any of these happens:
+- it has made **80 calls**;
+- it has run for **900 seconds**;
+- it has gone **25 turns without progress** (no successful edit, no passing test);
+- tests passed and nothing changed for **8 turns** (it is treated as done).
+
+The parent model then gets the sub-task's last message and the reason, and finishes the task itself. A sub-task's calls and cost count against the task's $1 ceiling and 40-call A budget.
 
 ## Changing this policy
 Edit `policy/policy.yaml`, raise `version`, and replay the change against past traces before using it.

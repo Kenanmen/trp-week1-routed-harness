@@ -8,7 +8,8 @@ import { decide } from "./policy.ts";
 import { buildReceipt, explainLatest, formatReceipt, type Receipt } from "./receipt.ts";
 import { classifyError, extractFeatures, newMemory, updateCleanTurns, type Msg, type RouterMemory } from "./signals.ts";
 import { switchLosses, TraceWriter, type DecisionRecord } from "./trace.ts";
-import type { DecisionEngine, Effort, Policy, RequestReason, Route, Tier } from "./types.ts";
+import type { ChildCall } from "./subtask.ts";
+import type { DecisionEngine, Effort, Policy, RequestReason, Route, SessionFeatures, Tier } from "./types.ts";
 
 export function routeKey(r: Route): string {
 	return `${r.provider}:${r.id}`;
@@ -48,6 +49,8 @@ export class Router {
 	pinTier: Tier | null;
 	private opts: RouterOptions;
 	private lastEffort: Effort | null = null;
+	/** Features of the latest routed call (the sub-task stop check reads them). */
+	lastFeatures: SessionFeatures | null = null;
 	private pending: { rec: DecisionRecord; startedAt: number; route: Route } | null = null;
 
 	constructor(policy: Policy, engine: DecisionEngine, opts: RouterOptions) {
@@ -98,6 +101,7 @@ export class Router {
 		this.mem.routeChangedSinceLastCall =
 			this.mem.lastRouteKey !== null && currentRoute !== null && routeKey(currentRoute.route) !== this.mem.lastRouteKey;
 		const f = extractFeatures(messages, this.mem, reason, retryError, now, this.policy.stepUp.explorationGraceTurns);
+		this.lastFeatures = f;
 		const advice = this.engine.suggest(f);
 		let d = decide(this.policy, {
 			features: f,
@@ -239,6 +243,48 @@ export class Router {
 
 	explain(n = 5): string {
 		return explainLatest(this.trace.records, n);
+	}
+
+	/** A sub-task starts with the parent's spend and strong calls, so the task-wide ceiling and budget hold. */
+	seedFromParent(spentUsd: number, strongCalls: number): void {
+		if (Number.isFinite(spentUsd) && spentUsd > 0) this.mem.spentUsd += spentUsd;
+		if (Number.isFinite(strongCalls) && strongCalls > 0) this.mem.strongCalls += strongCalls;
+		this.event("seeded-from-parent", `starting with the parent's spend $${spentUsd.toFixed(4)} and ${strongCalls} strong calls`);
+	}
+
+	/** Count a finished sub-task's calls against this (parent) task's budget and cost ceiling. */
+	addSubtaskUsage(calls: ChildCall[], stoppedReason: string | null, now = Date.now()): { calls: number; strongCalls: number; referenceUsd: number; actualUsd: number } {
+		let strong = 0;
+		let ref = 0;
+		let actual = 0;
+		for (const c of calls) {
+			if (c.error) continue;
+			const tier = (["A", "B"] as Tier[]).find((t) => this.policy.models[t].routes.some((r) => r.provider === c.provider && r.id === c.model));
+			const route = tier ? this.policy.models[tier].routes.find((r) => r.provider === c.provider && r.id === c.model) : undefined;
+			const spec = this.policy.models[tier ?? "A"]; // unknown model: price at A, the safe (higher) side
+			const cost = (c.usage.input * spec.input + c.usage.cacheRead * spec.cachedInput + c.usage.cacheWrite * spec.cacheWrite + c.usage.output * spec.output) * 1e-6;
+			ref += cost;
+			if (route?.paid) actual += cost;
+			if (tier !== "B") strong++;
+		}
+		this.mem.spentUsd += ref;
+		this.mem.strongCalls += strong;
+		this.trace.write({
+			type: "subtask_usage",
+			ts: new Date(now).toISOString(),
+			session: this.opts.session,
+			calls: calls.length,
+			strong_calls: strong,
+			reference_cost_usd: ref,
+			actual_cost_usd: actual,
+			stopped_reason: stoppedReason,
+		});
+		return { calls: calls.length, strongCalls: strong, referenceUsd: ref, actualUsd: actual };
+	}
+
+	/** Receipt without adding a record to the trace (written after every call, so a killed run keeps one). */
+	snapshot(): Receipt {
+		return buildReceipt(this.trace.records, this.policy, this.opts.session, this.engine.name);
 	}
 
 	receipt(): Receipt {

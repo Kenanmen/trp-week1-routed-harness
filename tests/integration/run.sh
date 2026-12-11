@@ -45,13 +45,16 @@ echo "== decisions the router logged"
 python3 - "$WORK/traces" <<'PY'
 import json, sys, glob
 for f in glob.glob(sys.argv[1] + "/*.jsonl"):
+    print("--", f.split("/")[-1])
     for line in open(f):
         r = json.loads(line)
         if r["type"] == "decision":
             print(r["call_index"], r["chosen"]["model"], r["policy"]["rule"], "switched" if r["switched"] else "")
         elif r["type"] == "usage":
             print("   usage", r["model"], r["tokens"], round(r["latency_ms"]))
-        elif r["type"] == "event" and r["event"].startswith(("http-429", "gemini-")):
+        elif r["type"] == "subtask_usage":
+            print("   subtask usage: calls", r["calls"], "on A", r["strong_calls"], "ref $%.5f" % r["reference_cost_usd"], "stopped:", r["stopped_reason"])
+        elif r["type"] == "event" and r["event"].startswith(("http-429", "gemini-", "subtask-stop", "subtask-end", "seeded", "terminated")):
             print("   event", r["event"], "-", r["detail"] if "detail" in r else r.get("note", ""))
         elif r["type"] == "receipt":
             print("receipt: calls", r["calls"], "switches", r["switches"], "mix", r["model_mix"], "hit rate", round(r["cache_hit_rate"], 3))

@@ -59,7 +59,14 @@ export interface Policy {
 	backoffSeconds: number[];
 	rateLimitWait: { maxWaits: number; maxDelaySeconds: number };
 	offSwitchPins: Tier;
-	subtasks: { startTier: Tier; maxSpecTokens: number };
+	subtasks: {
+		startTier: Tier;
+		maxSpecTokens: number;
+		maxCalls: number;
+		maxSeconds: number;
+		maxTurnsWithoutProgress: number;
+		stopTurnsAfterTestsPass: number;
+	};
 }
 
 /** Why Pi is making this request (mirrors Pi's ModelRouteReason). */

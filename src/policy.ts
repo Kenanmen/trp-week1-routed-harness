@@ -72,7 +72,14 @@ export function parsePolicy(text: string): Policy {
 			maxDelaySeconds: y.errors?.rate_limit_wait?.max_delay_seconds ?? 90,
 		},
 		offSwitchPins: y.off_switch_pins ?? "A",
-		subtasks: { startTier: y.subtasks?.start_tier ?? "B", maxSpecTokens: y.subtasks?.max_spec_tokens ?? 4000 },
+		subtasks: {
+			startTier: y.subtasks?.start_tier ?? "B",
+			maxSpecTokens: y.subtasks?.max_spec_tokens ?? 4000,
+			maxCalls: y.subtasks?.max_calls ?? 80,
+			maxSeconds: y.subtasks?.max_seconds ?? 900,
+			maxTurnsWithoutProgress: y.subtasks?.max_turns_without_progress ?? 25,
+			stopTurnsAfterTestsPass: y.subtasks?.stop_turns_after_tests_pass ?? 8,
+		},
 	};
 	validatePolicy(p);
 	return p;
