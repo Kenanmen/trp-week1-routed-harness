@@ -47,6 +47,7 @@ export class Router {
 	routingOff: boolean;
 	pinTier: Tier | null;
 	private opts: RouterOptions;
+	private lastEffort: Effort | null = null;
 	private pending: { rec: DecisionRecord; startedAt: number; route: Route } | null = null;
 
 	constructor(policy: Policy, engine: DecisionEngine, opts: RouterOptions) {
@@ -125,6 +126,7 @@ export class Router {
 			previous: { tier: this.mem.lastTier, model: this.mem.lastRouteKey },
 			chosen: { tier: d.tier, provider: route.provider, model: route.id, effort: d.effort, key_slot: picked?.label ?? null, paid_route: route.paid },
 			switched: d.switched,
+			effort_changed: this.lastEffort !== null && this.lastEffort !== d.effort,
 			estimate: d.estimate,
 			switch_loses: d.switched
 				? switchLosses(this.mem.lastRouteKey?.split(":")[0] ?? null, route.provider, reason, d.estimate?.cacheWarm ?? false)
@@ -136,7 +138,13 @@ export class Router {
 		};
 		this.trace.write(rec);
 		this.pending = { rec, startedAt: now, route };
-		if (d.switched) this.mem.cleanTurnsOnCurrentTier = 0;
+		this.lastEffort = d.effort;
+		if (d.switched) {
+			this.mem.cleanTurnsOnCurrentTier = 0;
+			this.mem.callsSinceLastSwitch = 0;
+		} else if (this.mem.callsSinceLastSwitch !== null) {
+			this.mem.callsSinceLastSwitch++;
+		}
 		this.mem.callIndex++;
 		return {
 			tier: d.tier,
@@ -197,7 +205,10 @@ export class Router {
 		this.mem.outputs.push(u.output);
 		this.mem.compactedSinceLastCall = false;
 		this.mem.spentUsd += uncached + cached + out;
-		if (tier === "A") this.mem.latencyA.push(latency / 1000);
+		if (tier === "A") {
+			this.mem.latencyA.push(latency / 1000);
+			this.mem.strongCalls++;
+		}
 	}
 
 	onCompaction(reason: string): void {

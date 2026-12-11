@@ -9,7 +9,7 @@ import { features, policy } from "./helpers.ts";
 const alwaysB: EngineAdvice = { engine: "fake", tier: "B", effort: "low", confidence: 1, why: "always cheap" };
 
 test("policy file loads with both models and a version", () => {
-	assert.equal(policy.version, "1.1.0");
+	assert.equal(policy.version, "1.2.0");
 	assert.equal(policy.models.A.id, "gemini-3.5-flash-lite");
 	assert.equal(policy.models.B.routes[0].provider, "nvidia");
 	assert.deepEqual(policy.models.B.routes.map((r) => r.paid), [false, false, true]);
@@ -123,4 +123,34 @@ test("logistic engine: trouble raises P(A)", () => {
 	const e = new LogisticEngine({ version: "t", source: "test", bias: -2, weights: { failed_commands: 2.5, failing_tests: 3 } });
 	assert.ok(e.probabilityA(features({ failedCommandsRecent: 5, failingTestRunsInARow: 4 })) > 0.9);
 	assert.ok(e.probabilityA(features()) < 0.2);
+});
+
+test("hold: no flip-flop within 3 calls of a switch, but trouble still steps up", () => {
+	const downWanted = features({ lastTier: "A", cleanTurnsOnCurrentTier: 3, lastTestRunPassed: true, callsSinceLastSwitch: 1 });
+	const held = decide(policy, { features: downWanted, advice: { ...alwaysB, confidence: 0.9 }, routingOff: false, currentKeysExhausted: false });
+	assert.equal(held.tier, "A");
+	assert.equal(held.rule, "hold");
+	const later = decide(policy, { features: { ...downWanted, callsSinceLastSwitch: 3 }, advice: { ...alwaysB, confidence: 0.9 }, routingOff: false, currentKeysExhausted: false });
+	assert.equal(later.rule, "step-down");
+	const trouble = decide(policy, { features: features({ callsSinceLastSwitch: 0, failedCommandsRecent: 2 }), advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(trouble.rule, "step-up");
+});
+
+test("strong-call budget: no more A after the budget, except for floors", () => {
+	const over = features({ failedCommandsRecent: 3, strongCallsSoFar: 40 });
+	const d = decide(policy, { features: over, advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(d.tier, "B");
+	assert.equal(d.rule, "strong-call-budget");
+	const floored = decide(policy, { features: { ...over, touchedPaths: ["payments/x"] }, advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(floored.tier, "A");
+});
+
+test("effort: high while trouble lasts, back to medium once it clears", () => {
+	const up = decide(policy, { features: features({ failingTestRunsInARow: 2 }), advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(up.effort, "high");
+	const hold = decide(policy, { features: features({ lastTier: "A", failingTestRunsInARow: 2 }), advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(hold.effort, "high");
+	const calm = decide(policy, { features: features({ lastTier: "A", callsSinceLastSwitch: 1 }), advice: alwaysB, routingOff: false, currentKeysExhausted: false });
+	assert.equal(calm.tier, "A");
+	assert.equal(calm.effort, "medium");
 });

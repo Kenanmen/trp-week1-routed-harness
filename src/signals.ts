@@ -109,6 +109,8 @@ export interface RouterMemory {
 	lastRouteKey: string | null;
 	routeChangedSinceLastCall: boolean;
 	spentUsd: number;
+	callsSinceLastSwitch: number | null;
+	strongCalls: number;
 	latencyA: number[];
 	cleanTurnsOnCurrentTier: number;
 	toolEventsSeen: number;
@@ -125,6 +127,8 @@ export function newMemory(): RouterMemory {
 		lastRouteKey: null,
 		routeChangedSinceLastCall: false,
 		spentUsd: 0,
+		callsSinceLastSwitch: null,
+		strongCalls: 0,
 		latencyA: [],
 		cleanTurnsOnCurrentTier: 0,
 		toolEventsSeen: 0,
@@ -202,6 +206,8 @@ export function extractFeatures(
 		touchedPaths: [...touched],
 		pathsInTaskText: userTexts,
 		spentUsd: mem.spentUsd,
+		callsSinceLastSwitch: mem.callsSinceLastSwitch,
+		strongCallsSoFar: mem.strongCalls,
 		recentLatencyA: mem.latencyA,
 		retryError,
 	};

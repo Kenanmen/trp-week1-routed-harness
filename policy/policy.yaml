@@ -1,7 +1,7 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.1.0
+version: 1.2.0
 updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
@@ -60,6 +60,10 @@ floors:
 #    Once a task has used this much, the router stops stepping up, except where a floor requires A.
 cost_ceiling_per_task_usd: 1.00
 
+# 4b. Budget of strong-model calls per task. After this many calls on A, the router stops stepping
+#     up and steps back down to B, except where a floor or the context size requires A.
+max_strong_calls_per_task: 40
+
 # 5. Latency target per LLM call. If the last 3 calls on the strong model averaged slower than
 #    this, and no floor or step-up signal applies, the router steps down to B.
 latency_target_seconds: 60
@@ -73,7 +77,7 @@ step_up:
   exploration_grace_turns: 10  # before the first edit, reading around is normal: no-progress counts only after 10 turns
   # The engine may also suggest A on its own; the router follows it only at this confidence or above.
   engine_min_confidence: 0.70
-  effort_on_step_up: high
+  effort_on_step_up: high      # while a trouble signal lasts; effort returns to medium once it clears
 
 # 7. Step back down to B, only when ALL of these hold.
 step_down:
@@ -86,6 +90,10 @@ no_switch:
   # The switch would make the next call this many times dearer than staying, and no floor or
   # step-up signal forces it (so a mere engine preference never pays for a warm-cache rebuild).
   max_switch_to_stay_cost_ratio: 3.0
+  # Hold: after a switch, stay put for this many calls before an engine preference, a step-down
+  # or the latency rule may switch again (stops flip-flopping). A step-up on a trouble signal,
+  # a floor, an error and the context-fit rule are not held back.
+  hold_calls_after_switch: 3
   # A "cheap moment" (cold cache, just compacted, new user message, new sub-task) is always affordable.
 
 # 8b. Context fit: if the conversation grows past 90% of B's context window, move to A (1M tokens).

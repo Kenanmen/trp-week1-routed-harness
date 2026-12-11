@@ -1,4 +1,4 @@
-# Copperline routing policy, version 1.1.0
+# Copperline routing policy, version 1.2.0
 
 The rules live in one file, [`policy/policy.yaml`](policy/policy.yaml). This page explains each one in plain words. The name in brackets is what appears as `rule` in every decision record in `traces/`, so you can find each rule in action.
 
@@ -30,11 +30,14 @@ If the agent reads, edits or runs a command on anything under `payments/` or `au
 ## 4. Cost ceiling per task [`cost-ceiling`]
 Once a task has used **$1.00** at reference prices, the router stops moving up to A. A floor still wins.
 
+## 4b. Budget of strong calls [`strong-call-budget`]
+A task may make at most **40 calls** on A. After that the router stays on B, or steps back down to it, unless a floor or the context size needs A. This protects A's daily free quota.
+
 ## 5. Latency target [`latency-target`]
 If the last 3 calls on A averaged more than **60 seconds**, and nothing forces A, the router moves down to B.
 
 ## 6. When to step up to A [`step-up`, `step-up-hold`, `engine-step-up`]
-Any **one** of these moves the work to A at high effort:
+Any **one** of these moves the work to A at **high** effort. Effort drops back to **medium** as soon as the signal clears, even if the model stays on A:
 - 2 failed commands among the last 5 tool results;
 - 2 failing test runs in a row;
 - the same file edited 3 times;
@@ -47,6 +50,9 @@ The engine can also ask for A by itself, at confidence 0.70 or more. The router 
 
 ## 8. When not to switch [`no-switch-cost`, `stay`]
 A switch throws away the warm cache, so the first call on the new model pays full price for the whole conversation. The router does not switch when the switch would make the next call **more than 3 times** dearer than staying, unless a floor or a step-up signal forces it. A "cheap moment" is always affordable: the cache has gone cold, Pi has just compacted the conversation, or a new message or sub-task starts.
+
+## 8a. Hold: no flip-flopping [`hold`]
+After any switch, the router stays put for **3 calls** before a weaker reason may switch again. Weaker reasons are an engine preference, a step-down, the latency target and the strong-call budget. A step-up on a trouble signal, a floor, a provider error and the context-fit rule are never held back.
 
 ## 8b. Context fit [`context-fit`]
 If the conversation grows past 90% of B's 262K-token window, the work moves to A, which has a 1M-token window.

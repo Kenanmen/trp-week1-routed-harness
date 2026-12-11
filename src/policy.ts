@@ -41,6 +41,7 @@ export function parsePolicy(text: string): Policy {
 			(f: any): Floor => ({ id: f.id, tier: f.tier, pathPatterns: f.path_patterns ?? [], reason: f.reason ?? "" }),
 		),
 		costCeilingPerTaskUsd: Number(y.cost_ceiling_per_task_usd),
+		maxStrongCallsPerTask: Number(y.max_strong_calls_per_task ?? Number.POSITIVE_INFINITY),
 		latencyTargetSeconds: Number(y.latency_target_seconds),
 		stepUp: {
 			failedCommands: y.step_up.failed_commands_in_last_5_tool_results,
@@ -58,6 +59,7 @@ export function parsePolicy(text: string): Policy {
 		},
 		noSwitch: {
 			maxSwitchToStayCostRatio: y.no_switch.max_switch_to_stay_cost_ratio,
+			holdCallsAfterSwitch: Number(y.no_switch.hold_calls_after_switch ?? 0),
 			
 		},
 		backoffSeconds: y.errors?.backoff_seconds ?? [5, 15, 45],
@@ -182,6 +184,20 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 		} else if (stepDownOk) {
 			pick("A", "no-switch-cost", `Step-down wanted, but switching now costs ${ratio.toFixed(1)}x staying; wait for a cheaper moment.`);
 		}
+	}
+
+	// Budget of strong calls: once used up, no more A unless a floor or the context size needs it.
+	const budgetUsed = f.strongCallsSoFar >= policy.maxStrongCallsPerTask;
+	if (budgetUsed && tier === "A" && rule !== "context-fit") {
+		pick("B", "strong-call-budget", `This task has used its ${policy.maxStrongCallsPerTask} calls on the strong model; staying on B.`, policy.start.effort);
+	}
+
+	// Hold: no flip-flopping. Soft reasons to switch wait until the hold has passed.
+	const held = new Set(["engine-step-up", "step-down", "latency-target", "strong-call-budget"]);
+	const hold = policy.noSwitch.holdCallsAfterSwitch;
+	if (tier !== current && held.has(rule) && f.callsSinceLastSwitch !== null && f.callsSinceLastSwitch < hold) {
+		const wanted = rule;
+		pick(current, "hold", `Wanted to switch to ${tier} (rule "${wanted}"), but the last switch was ${f.callsSinceLastSwitch} call(s) ago; holding for ${hold} calls.`, policy.start.effort);
 	}
 
 	if (rule === "stay" && advice.tier === tier) effort = advice.effort;

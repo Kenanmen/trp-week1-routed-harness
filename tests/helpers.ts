@@ -31,6 +31,8 @@ export function features(over: Partial<SessionFeatures> = {}): SessionFeatures {
 		touchedPaths: [],
 		pathsInTaskText: [],
 		spentUsd: 0,
+		callsSinceLastSwitch: null,
+		strongCallsSoFar: 0,
 		recentLatencyA: [],
 		retryError: null,
 		...over,

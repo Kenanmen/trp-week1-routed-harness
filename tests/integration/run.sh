@@ -7,6 +7,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 WORK="$(mktemp -d)"
 PORT=${PORT:-18731}
+# macOS has no `timeout`; use gtimeout (coreutils) if present, else a perl alarm.
+run_with_timeout() {
+  local secs="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$@"
+  else perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; fi
+}
 export PI_CODING_AGENT_DIR="$WORK/agent"
 mkdir -p "$PI_CODING_AGENT_DIR" "$WORK/project"
 cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
@@ -23,7 +30,7 @@ trap 'kill $MOCK 2>/dev/null || true' EXIT
 sleep 1
 cd "$WORK/project"
 COPPERLINE_POLICY="$WORK/policy.yaml" COPPERLINE_TRACE_DIR="$WORK/traces" COPPERLINE_ENGINE="${ENGINE:-rules}" COPPERLINE_AUTOSELECT="${AUTOSELECT:-0}" \
-  timeout 90 "$ROOT/node_modules/.bin/pi" --mode json -p --no-session -e "$ROOT/extension/index.ts" \
+  run_with_timeout 90 "$ROOT/node_modules/.bin/pi" --mode json -p --no-session -e "$ROOT/extension/index.ts" \
   --model "${START_MODEL:-copperline/auto}" "Run the build and fix it." < /dev/null > "$WORK/pi-output.jsonl" 2> "$WORK/pi-stderr.txt" || { cat "$WORK/pi-stderr.txt"; exit 1; }
 echo "== requests the provider saw (model per call)"
 cat "$WORK/mock-requests.jsonl"

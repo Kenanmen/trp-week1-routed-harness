@@ -42,6 +42,7 @@ export interface Policy {
 	start: { tier: Tier; effort: Effort };
 	floors: Floor[];
 	costCeilingPerTaskUsd: number;
+	maxStrongCallsPerTask: number;
 	latencyTargetSeconds: number;
 	stepUp: {
 		failedCommands: number;
@@ -53,7 +54,7 @@ export interface Policy {
 		effortOnStepUp: Effort;
 	};
 	stepDown: { cleanTurnsOnA: number; onlyAtCheapMoments: boolean; engineMinConfidence: number };
-	noSwitch: { maxSwitchToStayCostRatio: number };
+	noSwitch: { maxSwitchToStayCostRatio: number; holdCallsAfterSwitch: number };
 	backoffSeconds: number[];
 	offSwitchPins: Tier;
 	subtasks: { startTier: Tier; maxSpecTokens: number };
@@ -87,6 +88,10 @@ export interface SessionFeatures {
 	/** Paths named in the user's task text. Can only raise a floor, never lower one. */
 	pathsInTaskText: string[];
 	spentUsd: number;
+	/** Calls made since the last switch of tier; null if there has been no switch yet. */
+	callsSinceLastSwitch: number | null;
+	/** Calls on A so far in this task. */
+	strongCallsSoFar: number;
 	recentLatencyA: number[];
 	/** Error that made Pi retry, if any. */
 	retryError: "429" | "503" | "413" | "other" | null;

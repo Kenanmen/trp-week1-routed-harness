@@ -26,6 +26,11 @@ The policy (`src/policy.ts`) takes the engine's advice as input and never needs 
 | Per call | Before every LLM request in the session | Pi's own context, unchanged: system prompt, tools, full history or Pi's compaction summary | A switch loses the warm cache (see below) |
 | Sub-task | When the agent calls the `subtask` tool | Only a written spec: goal, known facts, files, done-when (≤ 4,000 tokens). This is the one place the plugin assembles context | A fresh child Pi process with a cold cache, which is a cheap moment to choose a model. The child routes per call as well |
 
+## Stability and effort
+- **Hold:** after a switch, softer reasons to switch again wait for 3 calls (`hold`). Trouble signals, floors, errors and context fit are not held back.
+- **Strong-call budget:** at most 40 calls on A per task (`strong-call-budget`).
+- **Effort:** effort is set on every call, separately from the model. Effort is high while a trouble signal lasts and medium once it clears. Each decision record notes `effort_changed`.
+
 ## Switch-cost model (`src/cost.ts`)
 The cache counts as warm only if all four hold: the last call was on the same model, the gap is shorter than the cache lifetime (300 s, an assumption checked against logs), no compaction has happened since, and the last prompt size is known.
 - stay = cached tokens × cached price + uncached tokens × input price + expected output × output price
