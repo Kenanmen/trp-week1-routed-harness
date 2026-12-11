@@ -17,7 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { makeEngine } from "../src/engines/index.ts";
 import { PROVIDER_ENV } from "../src/keys.ts";
-import { loadPolicy } from "../src/policy.ts";
+import { isAllowedModel, loadPolicy } from "../src/policy.ts";
 import { Router } from "../src/router.ts";
 import { buildSpec, runChild } from "../src/subtask.ts";
 import type { RequestReason, Tier } from "../src/types.ts";
@@ -67,11 +67,19 @@ export default function (pi: ExtensionAPI) {
 				// Compaction summaries and other out-of-loop calls: use the model whose cache is warm.
 				const tier: Tier = r.mem.lastTier ?? policy.start.tier;
 				const spec = policy.models[tier];
-				r.event("direct-request", `out-of-loop request (e.g. compaction summary) sent to ${spec.id} to reuse its cache`);
-				return { model: ctx.modelRegistry.find(spec.provider, spec.id)!, thinkingLevel: "low" };
+				// Reuse the route of the last call so its cache is hit; fall back to the tier's first allowed route.
+				const [lp, ...rest] = (r.mem.lastRouteKey ?? "").split(":");
+				const lastId = rest.join(":");
+				const useLast = r.mem.lastRouteKey !== null && isAllowedModel(policy, lp, lastId);
+				const provider = useLast ? lp : spec.provider;
+				const id = useLast ? lastId : spec.id;
+				r.event("direct-request", `out-of-loop request (e.g. compaction summary) sent to ${provider}/${id} to reuse its cache`);
+				return { model: ctx.modelRegistry.find(provider, id)!, thinkingLevel: "low" };
 			}
 			const reason: RequestReason = level === "subtask" && r.mem.callIndex === 0 ? "subtask" : (request.reason as RequestReason);
 			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage);
+			// Allowed-models rule: refuse anything the policy does not list.
+			if (!isAllowedModel(policy, res.provider, res.model)) throw new Error(`copperline: ${res.provider}/${res.model} is not an allowed model in policy ${policy.version}`);
 			const model = ctx.modelRegistry.find(res.provider, res.model);
 			if (!model) throw new Error(`copperline: ${res.provider}/${res.model} is not in Pi's model catalog`);
 			pendingProvider = res.provider;

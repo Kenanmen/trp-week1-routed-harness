@@ -39,6 +39,13 @@ The script reads the task ids from the hub links in `HELDOUT.md` (left exactly a
 | `COPPERLINE_AUTOSELECT=1` | Switches a session started on a physical model over to the router (used by Harbor) |
 | `COPPERLINE_POLICY`, `COPPERLINE_TRACE_DIR` | Override the policy file and the trace folder |
 
+## After the runs: results, predictions, claims
+```bash
+node --experimental-strip-types scripts/build-results.ts runs HELDOUT.md RESULTS.md   # every figure in RESULTS.md
+node --experimental-strip-types scripts/brier.ts PREDICTIONS.md FAILURES.md            # Brier score
+```
+`build-results.ts` reads only the folders of the ids in HELDOUT.md. It marks any missing run as MISSING, and it computes cost per passed task as total cost ÷ tasks passed.
+
 ## Tests (no API calls, no quota)
 ```bash
 npm install

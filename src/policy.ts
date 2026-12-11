@@ -62,6 +62,10 @@ export function parsePolicy(text: string): Policy {
 			holdCallsAfterSwitch: Number(y.no_switch.hold_calls_after_switch ?? 0),
 			
 		},
+		preferSwitchWhenCold: {
+			enabled: Boolean(y.prefer_switch_when_cold?.enabled),
+			engineMinConfidence: Number(y.prefer_switch_when_cold?.engine_min_confidence ?? 1),
+		},
 		backoffSeconds: y.errors?.backoff_seconds ?? [5, 15, 45],
 		offSwitchPins: y.off_switch_pins ?? "A",
 		subtasks: { startTier: y.subtasks?.start_tier ?? "B", maxSpecTokens: y.subtasks?.max_spec_tokens ?? 4000 },
@@ -82,6 +86,13 @@ function validatePolicy(p: Policy): void {
 		}
 	}
 	if (!["A", "B"].includes(p.start.tier)) throw new Error("policy: start.tier must be A or B");
+}
+
+/** Allowed-models rule: true only for a provider/model pair listed in the policy's routes. */
+export function isAllowedModel(policy: Policy, provider: string, id: string): boolean {
+	return (["A", "B"] as Tier[]).some((t) =>
+		policy.models[t].routes.some((r) => r.provider === provider && r.id === id && (!r.paid || policy.allowPaidRoutes)),
+	);
 }
 
 /** The tier a floor demands for this session, from the paths touched or named in the task text. */
@@ -122,7 +133,7 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 	const cheapMoment =
 		f.lastTier === null ||
 		f.compactedSinceLastCall ||
-		f.reason === "user" ||
+		f.routeChangedSinceLastCall ||
 		f.reason === "subtask" ||
 		!isCacheWarm(f, current, policy.models[current]);
 
@@ -149,7 +160,12 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 
 	if (f.lastTier === null) {
 		const startTier = f.reason === "subtask" ? policy.subtasks.startTier : policy.start.tier;
-		pick(startTier, f.reason === "subtask" ? "subtask-start" : "start", `A new ${f.reason === "subtask" ? "sub-task" : "task"} starts on ${startTier}.`, policy.start.effort);
+		const cold = policy.preferSwitchWhenCold;
+		if (f.reason === "subtask" && cold.enabled && advice.confidence >= cold.engineMinConfidence && advice.tier !== startTier) {
+			pick(advice.tier, "cold-cache-switch", `A sub-task starts with an empty cache, so the engine's choice of ${advice.tier} is followed (confidence ${advice.confidence.toFixed(2)}).`, advice.effort);
+		} else {
+			pick(startTier, f.reason === "subtask" ? "subtask-start" : "start", `A new ${f.reason === "subtask" ? "sub-task" : "task"} starts on ${startTier}.`, policy.start.effort);
+		}
 	}
 
 	if (f.retryError === "413") {
@@ -164,6 +180,20 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 		else pick("A", "step-up", `Step up: ${signal}.`, policy.stepUp.effortOnStepUp);
 	} else if (signal && current === "A") {
 		pick("A", "step-up-hold", `Stay on A: ${signal}.`, policy.stepUp.effortOnStepUp);
+	} else if (
+		f.lastTier !== null &&
+		cheapMoment &&
+		policy.preferSwitchWhenCold.enabled &&
+		advice.tier !== current &&
+		advice.confidence >= policy.preferSwitchWhenCold.engineMinConfidence &&
+		!(advice.tier === "A" && f.spentUsd >= policy.costCeilingPerTaskUsd)
+	) {
+		const why = f.compactedSinceLastCall
+			? "Pi just compacted the conversation"
+			: f.routeChangedSinceLastCall
+				? "the call moves to a backup route"
+				: "the cache has gone cold after an idle gap";
+		pick(advice.tier, "cold-cache-switch", `The cache is cold (${why}), so switching costs nothing extra; following the engine's ${advice.tier} (confidence ${advice.confidence.toFixed(2)}).`, advice.effort);
 	} else if (current === "B" && advice.tier === "A" && advice.confidence >= policy.stepUp.engineMinConfidence) {
 		if (f.spentUsd >= policy.costCeilingPerTaskUsd)
 			pick("B", "cost-ceiling", `Engine asked for A but the task has reached its $${policy.costCeilingPerTaskUsd} ceiling.`);
@@ -193,7 +223,7 @@ export function decide(policy: Policy, input: DecideInput): PolicyDecision {
 	}
 
 	// Hold: no flip-flopping. Soft reasons to switch wait until the hold has passed.
-	const held = new Set(["engine-step-up", "step-down", "latency-target", "strong-call-budget"]);
+	const held = new Set(["engine-step-up", "step-down", "latency-target", "strong-call-budget", "cold-cache-switch"]);
 	const hold = policy.noSwitch.holdCallsAfterSwitch;
 	if (tier !== current && held.has(rule) && f.callsSinceLastSwitch !== null && f.callsSinceLastSwitch < hold) {
 		const wanted = rule;

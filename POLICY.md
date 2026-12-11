@@ -1,11 +1,11 @@
-# Copperline routing policy, version 1.2.0
+# Copperline routing policy, version 1.3.0
 
 The rules live in one file, [`policy/policy.yaml`](policy/policy.yaml). This page explains each one in plain words. The name in brackets is what appears as `rule` in every decision record in `traces/`, so you can find each rule in action.
 
 **How a decision is made.** Before every call to a model, a decision engine looks at the session and *suggests* a model. The engine's answer is only advice. The rules below then decide. Floors are checked last, so no engine answer and no sentence in the task can push work below a floor.
 
 ## 1. Allowed models
-Only these two models are ever called. Prices are reference prices per 1M tokens. On free routes we pay $0, and the prices only report what the same work would have cost. Changed on 11 December 2026 (version 1.1.0) to models with higher free quotas.
+Only these two models are ever called. The code checks every request against this list and refuses anything else. Prices are reference prices per 1M tokens. On free routes we pay $0, and the prices only report what the same work would have cost. Changed on 11 December 2026 (version 1.1.0) to models with higher free quotas.
 
 | Tier | Model | Input | Cached input | Output |
 |---|---|---|---|---|
@@ -49,10 +49,13 @@ The engine can also ask for A by itself, at confidence 0.70 or more. The router 
 **All** of these must hold: 3 clean turns on A (no failed command and no failing test), the engine is at least 0.70 confident that B will do, and the switch is affordable (see rule 8).
 
 ## 8. When not to switch [`no-switch-cost`, `stay`]
-A switch throws away the warm cache, so the first call on the new model pays full price for the whole conversation. The router does not switch when the switch would make the next call **more than 3 times** dearer than staying, unless a floor or a step-up signal forces it. A "cheap moment" is always affordable: the cache has gone cold, Pi has just compacted the conversation, or a new message or sub-task starts.
+A switch throws away the warm cache, so the first call on the new model pays full price for the whole conversation. The router does not switch when the switch would make the next call **more than 3 times** dearer than staying, unless a floor or a step-up signal forces it. A "cheap moment" is always affordable. That means the cache has gone cold after an idle gap longer than its lifetime, Pi has just compacted the conversation, the call moves to a backup route, or a sub-task starts.
 
 ## 8a. Hold: no flip-flopping [`hold`]
 After any switch, the router stays put for **3 calls** before a weaker reason may switch again. Weaker reasons are an engine preference, a step-down, the latency target and the strong-call budget. A step-up on a trouble signal, a floor, a provider error and the context-fit rule are never held back.
+
+## 8c. Prefer switching when the cache is cold [`cold-cache-switch`]
+At a cheap moment, a switch loses nothing, so the router follows the engine's suggestion at confidence **0.60** instead of 0.70. A step-down at such a moment does not wait for clean turns. A new sub-task likewise follows the engine from its first call. The hold (8a), the floors, the cost ceiling and the strong-call budget still apply.
 
 ## 8b. Context fit [`context-fit`]
 If the conversation grows past 90% of B's 262K-token window, the work moves to A, which has a 1M-token window.
@@ -67,6 +70,9 @@ Typing `/route off` (or setting `COPPERLINE_ROUTING=off`) pins every call to **A
 
 ## 10b. Pinned measurement runs [`pinned`]
 For the baseline measurements, configurations A and B pin every call to one model (`COPPERLINE_PIN=A` or `COPPERLINE_PIN=B`). The plugin still records usage, but it never switches.
+
+## 10c. Out-of-loop requests [`direct-request` event]
+Requests that Pi makes outside the agent loop, such as writing a compaction summary, go to the model and route of the last call, so they reuse its cache. They are always one of the allowed models.
 
 ## 11. Sub-tasks
 A sub-task gets a written spec (its goal, what is already known, the files, and when it is done), up to 4,000 tokens. It does not get the full history. The floor check reads the spec, so a sub-task on `payments/` code still runs on A.

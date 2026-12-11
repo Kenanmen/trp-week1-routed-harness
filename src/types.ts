@@ -55,6 +55,7 @@ export interface Policy {
 	};
 	stepDown: { cleanTurnsOnA: number; onlyAtCheapMoments: boolean; engineMinConfidence: number };
 	noSwitch: { maxSwitchToStayCostRatio: number; holdCallsAfterSwitch: number };
+	preferSwitchWhenCold: { enabled: boolean; engineMinConfidence: number };
 	backoffSeconds: number[];
 	offSwitchPins: Tier;
 	subtasks: { startTier: Tier; maxSpecTokens: number };

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LogisticEngine } from "../src/engines/logistic.ts";
 import { makeEngine } from "../src/engines/index.ts";
-import { decide } from "../src/policy.ts";
+import { decide, isAllowedModel } from "../src/policy.ts";
 import type { DecisionEngine, EngineAdvice } from "../src/types.ts";
 import { features, policy } from "./helpers.ts";
 
 const alwaysB: EngineAdvice = { engine: "fake", tier: "B", effort: "low", confidence: 1, why: "always cheap" };
 
 test("policy file loads with both models and a version", () => {
-	assert.equal(policy.version, "1.2.0");
+	assert.equal(policy.version, "1.3.0");
 	assert.equal(policy.models.A.id, "gemini-3.5-flash-lite");
 	assert.equal(policy.models.B.routes[0].provider, "nvidia");
 	assert.deepEqual(policy.models.B.routes.map((r) => r.paid), [false, false, true]);
@@ -77,7 +77,7 @@ test("engine preference alone does not pay for rebuilding a warm cache", () => {
 	// ...but at a cheap moment (cache cold after compaction) it does switch.
 	const cold = decide(policy, { features: features({ compactedSinceLastCall: true }), advice, routingOff: false, currentKeysExhausted: false });
 	assert.equal(cold.tier, "A");
-	assert.equal(cold.rule, "engine-step-up");
+	assert.equal(cold.rule, "cold-cache-switch");
 });
 
 test("step down after 3 clean turns on A when the engine is confident", () => {
@@ -153,4 +153,29 @@ test("effort: high while trouble lasts, back to medium once it clears", () => {
 	const calm = decide(policy, { features: features({ lastTier: "A", callsSinceLastSwitch: 1 }), advice: alwaysB, routingOff: false, currentKeysExhausted: false });
 	assert.equal(calm.tier, "A");
 	assert.equal(calm.effort, "medium");
+});
+
+test("cold cache is preferred for switching: idle gap, compaction, sub-task start", () => {
+	const advice: EngineAdvice = { engine: "fake", tier: "A", effort: "medium", confidence: 0.65, why: "x" };
+	const warm = decide(policy, { features: features(), advice, routingOff: false, currentKeysExhausted: false });
+	assert.equal(warm.tier, "B"); // 0.65 is below the warm-cache threshold of 0.70
+	const idle = decide(policy, { features: features({ secondsSinceLastCall: 900 }), advice, routingOff: false, currentKeysExhausted: false });
+	assert.equal(idle.rule, "cold-cache-switch");
+	assert.ok(idle.ruleText.includes("idle gap"));
+	const compacted = decide(policy, { features: features({ compactedSinceLastCall: true }), advice, routingOff: false, currentKeysExhausted: false });
+	assert.equal(compacted.rule, "cold-cache-switch");
+	const sub = decide(policy, { features: features({ reason: "subtask", lastTier: null, secondsSinceLastCall: null }), advice, routingOff: false, currentKeysExhausted: false });
+	assert.equal(sub.tier, "A");
+	assert.equal(sub.rule, "cold-cache-switch");
+	// Step-down from A is also taken at a cold moment without waiting for 3 clean turns.
+	const down = decide(policy, { features: features({ lastTier: "A", secondsSinceLastCall: 900 }), advice: { ...advice, tier: "B" }, routingOff: false, currentKeysExhausted: false });
+	assert.equal(down.tier, "B");
+	assert.equal(down.rule, "cold-cache-switch");
+});
+
+test("allowed models: only policy routes, and paid routes only when allowed", () => {
+	assert.equal(isAllowedModel(policy, "google", "gemini-3.5-flash-lite"), true);
+	assert.equal(isAllowedModel(policy, "google", "gemini-4-carbon"), false);
+	assert.equal(isAllowedModel(policy, "openrouter", "nvidia/nemotron-3.5-lightning"), true);
+	assert.equal(isAllowedModel({ ...policy, allowPaidRoutes: false }, "openrouter", "nvidia/nemotron-3.5-lightning"), false);
 });

@@ -1,7 +1,7 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.2.0
+version: 1.3.0
 updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
@@ -82,7 +82,7 @@ step_up:
 # 7. Step back down to B, only when ALL of these hold.
 step_down:
   clean_turns_on_A: 3          # turns on A with no failed command and no failing test
-  only_at_cheap_moments: true  # cache is cold, just compacted, or a new user message / sub-task starts
+  only_at_cheap_moments: true  # or when the switch costs at most max_switch_to_stay_cost_ratio x staying
   engine_min_confidence: 0.70
 
 # 8. Do not switch at all when:
@@ -94,6 +94,14 @@ no_switch:
   # or the latency rule may switch again (stops flip-flopping). A step-up on a trouble signal,
   # a floor, an error and the context-fit rule are not held back.
   hold_calls_after_switch: 3
+
+# 8c. Prefer switching when the cache is already cold. After an idle gap longer than the cache
+#     lifetime, after a compaction, on a move to a backup route, or at the start of a sub-task, a switch
+#     loses no cache, so the router follows the engine at a lower confidence and without waiting
+#     for clean turns.
+prefer_switch_when_cold:
+  enabled: true
+  engine_min_confidence: 0.60
   # A "cheap moment" (cold cache, just compacted, new user message, new sub-task) is always affordable.
 
 # 8b. Context fit: if the conversation grows past 90% of B's context window, move to A (1M tokens).
