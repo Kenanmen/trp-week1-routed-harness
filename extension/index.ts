@@ -1,0 +1,191 @@
+// Copperline router: Pi extension entry point. Connects the router (src/) to Pi's hooks.
+//
+//   --model copperline/auto     every LLM request goes through route() below
+//   /route                      explain the latest decisions in plain words
+//   /route off | /route on      switch routing off (pins Pi to model A) or back on
+//   subtask tool                second routing level: fresh context with a written spec
+//
+// Environment (keys are never written anywhere by this plugin):
+//   GEMINI_API_KEYS / GEMINI_API_KEY, OPENROUTER_API_KEYS / OPENROUTER_API_KEY
+//   COPPERLINE_ENGINE=rules|logistic   COPPERLINE_ROUTING=off   COPPERLINE_PIN=A|B
+//   COPPERLINE_POLICY=path             COPPERLINE_TRACE_DIR=dir (default ./traces)
+
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { makeEngine } from "../src/engines/index.ts";
+import { PROVIDER_ENV } from "../src/keys.ts";
+import { loadPolicy } from "../src/policy.ts";
+import { Router } from "../src/router.ts";
+import { buildSpec, runChild } from "../src/subtask.ts";
+import type { RequestReason, Tier } from "../src/types.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(here, "..");
+
+interface RouterState {
+	tier: Tier;
+}
+
+export default function (pi: ExtensionAPI) {
+	const policy = loadPolicy(process.env.COPPERLINE_POLICY ?? join(ROOT, "policy", "policy.yaml"));
+	const engine = makeEngine(process.env.COPPERLINE_ENGINE);
+	const traceDir = process.env.COPPERLINE_TRACE_DIR ?? join(process.cwd(), "traces");
+	const pin = (process.env.COPPERLINE_PIN as Tier | undefined) ?? null;
+	const level = process.env.COPPERLINE_LEVEL === "subtask" ? "subtask" : "call";
+	let router: Router | null = null;
+	let pendingProvider: string | null = null;
+	let pendingKey: string | null = null;
+
+	function getRouter(ctx: ExtensionContext): Router {
+		if (!router) {
+			const session = ctx.sessionManager.getSessionId?.() ?? `session-${Date.now()}`;
+			router = new Router(policy, engine, {
+				session,
+				traceDir,
+				routingOff: process.env.COPPERLINE_ROUTING === "off",
+				pinTier: pin === "A" || pin === "B" ? pin : null,
+				level,
+				parentSession: process.env.COPPERLINE_PARENT_SESSION,
+			});
+		}
+		return router;
+	}
+
+	pi.registerVirtualModel<RouterState>({
+		provider: "copperline",
+		id: "auto",
+		name: "Copperline router (auto)",
+		thinkingLevels: ["low", "medium", "high"],
+		contextWindow: policy.models.B.contextWindow,
+		async route(request, ctx) {
+			const r = getRouter(ctx);
+			if (request.reason === "direct") {
+				// Compaction summaries and other out-of-loop calls: use the model whose cache is warm.
+				const tier: Tier = r.mem.lastTier ?? policy.start.tier;
+				const spec = policy.models[tier];
+				r.event("direct-request", `out-of-loop request (e.g. compaction summary) sent to ${spec.id} to reuse its cache`);
+				return { model: ctx.modelRegistry.find(spec.provider, spec.id)!, thinkingLevel: "low" };
+			}
+			const reason: RequestReason = level === "subtask" && r.mem.callIndex === 0 ? "subtask" : (request.reason as RequestReason);
+			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage);
+			const model = ctx.modelRegistry.find(res.provider, res.model);
+			if (!model) throw new Error(`copperline: ${res.provider}/${res.model} is not in Pi's model catalog`);
+			pendingProvider = res.provider;
+			pendingKey = res.key;
+			// Make Pi's own key lookup see the chosen key too (belt and braces with the header hook).
+			const envName = PROVIDER_ENV[res.provider]?.single;
+			if (envName && res.key) process.env[envName] = res.key;
+			const state = request.state?.tier === res.tier ? undefined : { tier: res.tier };
+			return { model, thinkingLevel: res.effort, state };
+		},
+	});
+
+	// Harbor's Pi adapter always passes a physical --model. COPPERLINE_AUTOSELECT=1 switches the
+	// session to the router before the first request, so Harbor's command line stays unchanged.
+	pi.on("session_start", async (_event, ctx) => {
+		if (process.env.COPPERLINE_AUTOSELECT !== "1") return;
+		const auto = ctx.modelRegistry.find("copperline", "auto");
+		const ok = auto ? await pi.setModel(auto) : false;
+		getRouter(ctx).event("autoselect", ok ? "session switched to copperline/auto at startup" : "could not select copperline/auto");
+	});
+
+	// Put the chosen key on the request. Headers only: the request body (and so the cache) is untouched.
+	pi.on("before_provider_headers", (event) => {
+		if (!pendingProvider || !pendingKey) return;
+		const spec = PROVIDER_ENV[pendingProvider];
+		if (!spec) return;
+		for (const k of Object.keys(event.headers)) if (k.toLowerCase() === spec.header) event.headers[k] = null;
+		event.headers[spec.header] = spec.bearer ? `Bearer ${pendingKey}` : pendingKey;
+	});
+
+	pi.on("after_provider_response", (event, ctx) => {
+		if (!router || !pendingProvider) return;
+		const ra = (event.headers as Record<string, string | undefined>)?.["retry-after"];
+		router.onProviderStatus(pendingProvider, event.status, ra);
+	});
+
+	pi.on("message_end", (event, ctx) => {
+		const m = event.message as any;
+		if (router && m?.role === "assistant") router.onAssistantMessage(m);
+	});
+
+	pi.on("session_compact", (event, ctx) => {
+		getRouter(ctx).onCompaction(String(event.reason));
+	});
+
+	// Pi can send extra requests to keep a cache warm. On free tiers that spends quota, so stop it.
+	pi.on("cache_warming_decision", (event, ctx) => {
+		getRouter(ctx).event("cache-warming-stopped", "Pi wanted to refresh the prompt cache; stopped to save free-tier quota");
+		return { action: "stop" };
+	});
+
+	pi.on("agent_settled", (event, ctx) => {
+		if (!router) return;
+		const receipt = router.receipt();
+		const text = router.receiptText();
+		writeFileSync(join(traceDir, `${receipt.session}.receipt.txt`), text + "\n");
+		if (ctx.hasUI) ctx.ui.notify(text, "info");
+	});
+
+	pi.registerCommand("route", {
+		description: "Explain recent routing decisions. `/route off` pins model A; `/route on` turns routing back on.",
+		handler: async (args, ctx) => {
+			const r = getRouter(ctx);
+			const arg = String(args ?? "").trim();
+			if (arg === "off") {
+				r.setRoutingOff(true);
+				const a = policy.models[policy.offSwitchPins];
+				const model = ctx.modelRegistry.find(a.provider, a.id);
+				const ok = model ? await pi.setModel(model) : false;
+				ctx.ui.notify(ok ? `Routing is off. Pi is pinned to ${a.id}.` : `Routing is off (router pins ${a.id}), but Pi could not select it directly.`, "info");
+				return;
+			}
+			if (arg === "on") {
+				r.setRoutingOff(false);
+				const auto = ctx.modelRegistry.find("copperline", "auto");
+				if (auto) await pi.setModel(auto);
+				ctx.ui.notify("Routing is on (copperline/auto).", "info");
+				return;
+			}
+			if (arg === "receipt") {
+				ctx.ui.notify(r.receiptText(), "info");
+				return;
+			}
+			ctx.ui.notify(r.explain(5), "info");
+		},
+	});
+
+	pi.registerTool({
+		name: "subtask",
+		label: "Sub-task",
+		description:
+			"Hand a self-contained piece of work to a fresh agent that does not see this conversation. Give it a written spec: the goal, what you already found, the files involved and when it is done. The router picks its model.",
+		promptSnippet: "Delegate a self-contained piece of work to a fresh agent with a written spec",
+		promptGuidelines: [
+			"Use subtask for self-contained work such as writing a test or searching a large codebase, and put everything the sub-task needs in known_facts and files.",
+		],
+		parameters: Type.Object({
+			goal: Type.String({ description: "What the sub-task must achieve" }),
+			known_facts: Type.Optional(Type.String({ description: "What you already found, so it is not rediscovered" })),
+			files: Type.Optional(Type.Array(Type.String(), { description: "Files involved" })),
+			done_when: Type.Optional(Type.String({ description: "How the sub-task knows it is finished" })),
+		}),
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			const r = getRouter(ctx);
+			const spec = buildSpec(params, policy.subtasks.maxSpecTokens);
+			r.event("subtask-spec", spec);
+			const env = {
+				...process.env,
+				COPPERLINE_LEVEL: "subtask",
+				COPPERLINE_PARENT_SESSION: ctx.sessionManager.getSessionId?.() ?? "",
+				COPPERLINE_TRACE_DIR: traceDir,
+			};
+			const result = await runChild(spec, join(here, "index.ts"), env, ctx.cwd, signal);
+			r.event("subtask-end", `exit ${result.exitCode}`);
+			return { content: [{ type: "text", text: result.text }], details: { ok: result.ok, exitCode: result.exitCode } };
+		},
+	});
+}

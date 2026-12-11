@@ -1,0 +1,14 @@
+{
+  "version": "v0",
+  "source": "hand-set 2026-12-10, before any tuning run; to be refitted with scripts/fit-logistic.ts",
+  "bias": -2.0,
+  "weights": {
+    "failed_commands": 2.5,
+    "failing_tests": 3.0,
+    "same_file_edits": 2.0,
+    "no_progress": 2.0,
+    "tests_passed": -1.5,
+    "prefix_size": 0.5,
+    "call_index": 0.3
+  }
+}

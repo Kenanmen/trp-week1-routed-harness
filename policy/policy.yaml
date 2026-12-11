@@ -1,0 +1,96 @@
+# Copperline routing policy.
+# This file is the only place routing rules live. POLICY.md explains each rule in plain words.
+# The decision engines only give advice; every rule below is applied AFTER the engine answers.
+version: 1.0.0
+updated: 2026-12-10
+
+# 1. Which models the router may use. Nothing outside this list is ever called.
+#    Prices are reference prices in US dollars per 1 million tokens (we pay $0 on free tiers).
+models:
+  A:
+    label: strong
+    provider: google
+    id: gemini-4-hydrogen
+    price_checked: 2026-12-10 (ai.google.dev/gemini-api/docs/pricing, paid tier, standard)
+    input: 1.50
+    cached_input: 0.075
+    cache_write: 1.50        # implicit caching: no separate write fee, the first read is billed as normal input
+    output: 7.50
+    cache_lifetime_seconds: 300   # ASSUMPTION: Google does not publish an implicit-cache lifetime; checked against logs
+    context_window: 1000000
+    efforts: [low, medium, high]
+  B:
+    label: cheap
+    provider: openrouter
+    id: nvidia/nemotron-3-ultra-550b-a55b:free
+    price_checked: 2026-12-10 (openrouter.ai model page, headline listing, provider KT)
+    input: 0.25
+    cached_input: 0.10
+    cache_write: 0.25        # no write premium listed
+    output: 2.00
+    cache_lifetime_seconds: 300   # ASSUMPTION: not published for this listing
+    context_window: 262000
+    efforts: [low, medium, high]
+
+# 2. Where every task starts.
+start:
+  tier: B
+  effort: medium
+
+# 3. Floors: work that must never run below a tier, whatever the engine or the task text says.
+#    A path matches if any file the agent reads, edits or runs a command on contains the pattern.
+floors:
+  - id: floor-sensitive-paths
+    tier: A
+    path_patterns: ["payments/", "auth/"]
+    reason: Changes to money movement or login code always get the strong model.
+
+# 4. Cost ceiling per task (reference dollars, at the prices above).
+#    Once a task has used this much, the router stops stepping up, except where a floor requires A.
+cost_ceiling_per_task_usd: 1.00
+
+# 5. Latency target per LLM call. If the last 3 calls on the strong model averaged slower than
+#    this, and no floor or step-up signal applies, the router steps down to B.
+latency_target_seconds: 60
+
+# 6. Step up to A when the session shows trouble. Any ONE of these is enough.
+step_up:
+  failed_commands_in_last_5_tool_results: 2
+  failing_test_runs_in_a_row: 2
+  edits_to_the_same_file: 3
+  turns_without_progress: 4    # progress = a successful edit or a passing test run
+  exploration_grace_turns: 10  # before the first edit, reading around is normal: no-progress counts only after 10 turns
+  # The engine may also suggest A on its own; the router follows it only at this confidence or above.
+  engine_min_confidence: 0.70
+  effort_on_step_up: high
+
+# 7. Step back down to B, only when ALL of these hold.
+step_down:
+  clean_turns_on_A: 3          # turns on A with no failed command and no failing test
+  only_at_cheap_moments: true  # cache is cold, just compacted, or a new user message / sub-task starts
+  engine_min_confidence: 0.70
+
+# 8. Do not switch at all when:
+no_switch:
+  # The switch would make the next call this many times dearer than staying, and no floor or
+  # step-up signal forces it (so a mere engine preference never pays for a warm-cache rebuild).
+  max_switch_to_stay_cost_ratio: 3.0
+  # A "cheap moment" (cold cache, just compacted, new user message, new sub-task) is always affordable.
+
+# 8b. Context fit: if the conversation grows past 90% of B's context window, move to A (1M tokens).
+
+# 9. Errors from providers.
+errors:
+  rate_limited_429: back off, then use the next key of the same provider; if every key is cooling down, use the other tier unless a floor forbids it
+  overloaded_503: retry twice on the same key, then use the next key
+  too_large_413: switch to the other provider (retrying will not help)
+  backoff_seconds: [5, 15, 45]
+
+# 10. The off switch. `/route off` or COPPERLINE_ROUTING=off pins every call to this tier.
+off_switch_pins: A
+
+# 11. Sub-tasks (a fresh context that gets a written spec, not the full history).
+subtasks:
+  start_tier: B
+  # The floor check runs on the paths in the spec, so a sub-task on payments/ code still gets A.
+  max_spec_tokens: 4000

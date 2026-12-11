@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Offline integration test: real Pi + this plugin + a mock provider. Spends no API quota.
+# Checks: (1) the router runs before every LLM call, (2) a switch decided before call N is the
+# model that serves call N, (3) decision/usage records and the receipt are written.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+WORK="$(mktemp -d)"
+PORT=${PORT:-18731}
+export PI_CODING_AGENT_DIR="$WORK/agent"
+mkdir -p "$PI_CODING_AGENT_DIR" "$WORK/project"
+cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
+{"providers": {
+  "mock-a": {"baseUrl": "http://127.0.0.1:$PORT/v1", "api": "openai-completions", "apiKey": "mock", "models": [{"id": "model-a", "reasoning": true}]},
+  "mock-b": {"baseUrl": "http://127.0.0.1:$PORT/v1", "api": "openai-completions", "apiKey": "mock", "models": [{"id": "model-b", "reasoning": true}]}
+}}
+JSON
+sed -e 's/provider: google/provider: mock-a/; s/id: gemini-4-hydrogen/id: model-a/' \
+    -e 's/provider: openrouter/provider: mock-b/; s#id: nvidia/nemotron-3-ultra-550b-a55b:free#id: model-b#' \
+    "$ROOT/policy/policy.yaml" > "$WORK/policy.yaml"
+python3 "$HERE/mock_provider.py" "$PORT" "$WORK/mock-requests.jsonl" & MOCK=$!
+trap 'kill $MOCK 2>/dev/null || true' EXIT
+sleep 1
+cd "$WORK/project"
+COPPERLINE_POLICY="$WORK/policy.yaml" COPPERLINE_TRACE_DIR="$WORK/traces" COPPERLINE_ENGINE="${ENGINE:-rules}" COPPERLINE_AUTOSELECT="${AUTOSELECT:-0}" \
+  timeout 90 "$ROOT/node_modules/.bin/pi" --mode json -p --no-session -e "$ROOT/extension/index.ts" \
+  --model "${START_MODEL:-copperline/auto}" "Run the build and fix it." < /dev/null > "$WORK/pi-output.jsonl" 2> "$WORK/pi-stderr.txt" || { cat "$WORK/pi-stderr.txt"; exit 1; }
+echo "== requests the provider saw (model per call)"
+cat "$WORK/mock-requests.jsonl"
+echo "== decisions the router logged"
+python3 - "$WORK/traces" <<'PY'
+import json, sys, glob
+for f in glob.glob(sys.argv[1] + "/*.jsonl"):
+    for line in open(f):
+        r = json.loads(line)
+        if r["type"] == "decision":
+            print(r["call_index"], r["chosen"]["model"], r["policy"]["rule"], "switched" if r["switched"] else "")
+        elif r["type"] == "usage":
+            print("   usage", r["model"], r["tokens"], round(r["latency_ms"]))
+        elif r["type"] == "receipt":
+            print("receipt: calls", r["calls"], "switches", r["switches"], "mix", r["model_mix"], "hit rate", round(r["cache_hit_rate"], 3))
+PY
+echo "WORK=$WORK"

@@ -1,0 +1,56 @@
+# Copperline router for Pi
+
+A Pi plugin that decides, call by call and sub-task by sub-task, whether the next piece of work runs on a strong model (A, Gemini 4 Hydrogen) or a cheap one (B, Nemotron 3 Ultra). It prices every switch against the warm cache before it happens, and it logs every decision. An engineer can read it with `/route` and switch it off with `/route off`.
+
+Built for TRP2 Week 1, "The Routed Harness". The rules are in [POLICY.md](POLICY.md) and the design is in [DESIGN.md](DESIGN.md).
+
+## Versions
+- Pi: `@earendil-works/pi-coding-agent` **1.8.0**
+- Harbor: **0.28.0**, agent adapter `harbor_adapter.copperline_pi:CopperlinePi`, a subclass of Harbor's built-in Pi adapter (`harbor.agents.installed.pi.Pi`)
+- Node 22 (for the tests)
+
+## Install (inside a container, never where your own credentials live)
+```bash
+scripts/install.sh            # installs Pi 1.8.0 globally and this plugin with `pi install`
+cp .env.example .env          # add your keys; .env is git-ignored
+pi --model copperline/auto    # interactive; try /route, /route off, /route on
+```
+
+## Run a configuration through Harbor on a list of task ids
+```bash
+scripts/run-harbor.sh Best                       # all 5 held-out tasks in HELDOUT.md, one at a time
+scripts/run-harbor.sh A HELDOUT.md copier-org__copier-2646   # just one task
+```
+The script reads the task ids from the hub links in `HELDOUT.md` (left exactly as shared) and runs `harbor run -t swe-rebench/<id>` for each, with its own job folder `runs/<config>/<id>/`.
+- **A** runs Pi pinned to Gemini 4 Hydrogen.
+- **B** runs Pi pinned to Nemotron 3 Ultra.
+- **Best** runs the router with the engine in `ENGINE` (default `rules`).
+- A and B load the plugin in pinned mode (`COPPERLINE_PIN`), so all three configurations use the same key rotation and the same usage records. The plugin never switches models in A or B.
+- Traces land in `runs/<config>/…/agent/copperline/*.jsonl`.
+
+## Environment variables
+| Variable | Meaning |
+|---|---|
+| `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS` | Comma-separated keys. Never commit them. |
+| `COPPERLINE_ENGINE` | `rules` (default) or `logistic` |
+| `COPPERLINE_ROUTING=off` | Pins every call to A |
+| `COPPERLINE_PIN=A` or `COPPERLINE_PIN=B` | Pinned configurations, with the same logging |
+| `COPPERLINE_AUTOSELECT=1` | Switches a session started on a physical model over to the router (used by Harbor) |
+| `COPPERLINE_POLICY`, `COPPERLINE_TRACE_DIR` | Override the policy file and the trace folder |
+
+## Tests (no API calls, no quota)
+```bash
+npm install
+npm test                          # unit tests: policy, floors, cost model, signals, keys, traces
+npx tsc --noEmit                  # type check
+tests/integration/run.sh          # real Pi + plugin + a local mock provider
+node --experimental-strip-types scripts/replay.ts policy/policy.yaml traces/*.jsonl
+```
+
+## Credits and what is ours
+- `src/subtask.ts` `piInvocation()` follows the approach of Pi's `examples/extensions/subagent` (MIT, Earendil Works).
+- The virtual-model routing pattern follows Pi's `examples/extensions/jev-router.ts` and `docs/virtual-models.md` (MIT). No code was copied from it.
+- `harbor_adapter/copperline_pi.py` subclasses Harbor's Pi adapter (Apache-2.0) and adds only the plugin install step.
+- Key rotation and 413/429/503 handling follow the tutors' "Free API keys menu" guide (10 Academy, 8 December 2026).
+- Everything else is ours: policy, engines, cost model, signals, traces, receipt, `/route`, the sub-task spec, replay, and the tests. The code was written with Claude (Anthropic) as a coding agent and reviewed by Kenan.
+- Third-party runtime dependency: `yaml` 2.9.0 (ISC).
