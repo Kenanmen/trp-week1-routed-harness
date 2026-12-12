@@ -1,33 +1,81 @@
 # Failures
 
-TEMPLATE, to be filled from the held-out runs only. Nothing below is a result yet.
+DRAFT, 12 December 2026, ~06:45 UTC. Written from the traces and verifier output reported by the Mac run thread, plus the fixes on `main`. The Best runs are being rerun on plugin commit `c340ddd` (policy 1.6.0) after Gemini's daily reset (08:00 UTC). Every line marked _pending_ is filled from those reruns. Lines marked _to confirm_ need a look at the trace or verifier output on Kenan's Mac, under `runs/`.
 
-Every failure of the plugin seen in the runs, each with the run it was seen in and the prediction it matches, where one fits.
+## 1. Plugin bugs the live runs found (all fixed, then rerun)
 
-## Failures seen
+The first real runs failed on the plugin, not on the tasks. Each bug was fixed offline, with tests and no quota, and pushed to `main`. The full log is in `overnight-fixes.md` (project files).
 
-| # | What failed | Run (config / task id / trace file) | Matches prediction | Mechanism |
+| # | What failed | Run where it was seen | Matches prediction | Mechanism | Fix (commit, policy) |
+|---|---|---|---|---|---|
+| 1 | Gemini rejected the step-up call: HTTP 400 "Function call is missing a thought_signature" | Best / copier-org__copier-2646, call 15 | none | The earlier tool calls came from Nemotron. Pi drops foreign signatures, and Gemini 3 requires one on the first function call of each earlier step. Pi retried 4 times and the run ended | Add Google's documented `skip_thought_signature_validator` to earlier unsigned calls (`2260906`, 1.4.0) |
+| 2 | A per-minute 429 ended the task | A / copier-org__copier-2646 | Sessions stall on rate-limit errors at the afternoon peak (at night here) | Gemini words a per-minute limit as "You exceeded your current quota … billing". Pi's retry check treats "quota exceeded" and "billing" as final | Read Google's `quotaId`, wait `retryDelay` + 1 s, and resend to the same model (`2260906`, 1.4.0) |
+| 3 | A sub-task never returned: 843 calls in 50 minutes, ending in Harbor's 3,000 s `AgentTimeoutError`, and no receipt was written. Reference cost $1.2333, about 5.6 times A's $0.2188 on the same task | Best / olofk__fusesoc-776_interface | none | Nothing capped a sub-task. Tests were already passing, and the child had gone 744 turns without progress. The verifier still passed (reward 1) because the change on disk was correct | Sub-task caps: 80 calls, 900 s, 25 turns without progress, 8 unchanged turns after tests pass. Cost counts against the parent. Receipt written after every call (`fdf2b6e`, 1.5.0). Note: in this run `strong-call-budget` (665 times) and then `cost-ceiling` (118 times) held the router on B, as designed, but neither rule ends a run |
+| 4 | NVIDIA's bare 429 (`{"status":429,"title":"Too Many Requests"}`, no Retry-After) ended B early, twice | B / nesquena__hermes-webui-330_interface, two attempts, reward 0 | Sessions stall on rate-limit errors at the afternoon peak (at night here) | With no delay given, the plugin passed the 429 straight to Pi. Pi's quick retries ran out, although calls succeed again a few seconds later | Treat a bare 429 as a short-window limit: wait 20, 40, 60, 90, then 120 s, same model (`ca64397`, 1.6.0) |
+| 5 | Gemini's per-day limit ended Best although B was free | Best / nesquena__hermes-webui-330_interface, call 17 | Sessions stall on rate-limit errors at the afternoon peak (at night here) | Google's per-day error (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, limit 500) is final for Pi, so no retry ever reached the router. Separately, the same 429 set a 15 s cooldown that overwrote the 1 h one | In Best only: rest the route for an hour, hand Pi a retryable error, and route the retry to B. A later 429 never shortens a cooldown (`c340ddd`, 1.6.0 unchanged) |
+
+| 6 | The receipt leaves out tokens reported on calls that then failed | Best / sigma67__ytmusicapi-909_interface (1.4.0): receipt $0.2637, usage records $0.3535 | none | `buildReceipt()` skips usage records with an error, but the provider had already reported (and would bill) those tokens. All other receipts match their traces | **A reporting bug, not a routing one.** `scripts/build-results.ts` now counts those tokens, so RESULTS.md is right. The receipt itself is fixed after the Best reruns, so the plugin does not change mid-run (_not yet fixed_) |
+
+Also found by the live runs: the receipt's pinned-to-A estimate was low. It gave $0.028 against $0.046 measured on copier, because it assumed a perfect cache. The fix is in `2260906`, and the drift is described in DESIGN.md.
+
+## 2. Broken attempts kept as evidence
+
+These runs ended because of a plugin bug or of Harbor's setup, not because the model failed the task. They are kept under `runs/` on Kenan's Mac and are not counted in RESULTS.md. Two counted runs, A/copier and Best/copier, were each solved on their third attempt.
+
+| # | Config / task | Policy | How it ended | Cause |
 |---|---|---|---|---|
-| 1 | _e.g. 429 stall: all NVIDIA keys cooling, OpenRouter free also out_ | _runs/Best/<id>/.../agent/copperline/<session>.jsonl, events `http-429`_ | _Sessions stall on rate-limit errors at the afternoon peak_ | _why it happened_ |
+| 1 | Best / copier-org__copier-2646 (attempt 1) | 1.3.0 | HTTP 400 at the B to A switch, missing thought_signature | Bug 1 |
+| 2 | Best / copier-org__copier-2646 (attempt 2) | 1.4.0 | Harbor's 360 s setup timeout. It was running in parallel with B, and made no model calls | Harbor setup, not the plugin |
+| 3 | A / copier-org__copier-2646 (attempt 1) | 1.3.0 | Gemini per-minute token limit. Pi gave up before the 47 s delay | Bug 2 |
+| 4 | A / copier-org__copier-2646 (attempt 2) | 1.5.0 | Harbor setup timeout during the Node install. No model calls | Harbor setup, not the plugin |
+| 5 | B / nesquena__hermes-webui-330_interface (attempt 1) | 1.5.0 | NVIDIA bare 429 after 6 calls ($0.0031) | Bug 4 |
+| 6 | B / nesquena__hermes-webui-330_interface (attempt 2) | 1.5.0 | NVIDIA bare 429 after 17 calls ($0.0112) | Bug 4 |
+| 7 | Best / nesquena__hermes-webui-330_interface | 1.6.0 (`ca64397`) | Gemini daily limit (500 requests) at call 17 | Bug 5 |
 
-## Prediction outcomes
+Also: the first test Harbor run, against the mock, timed out while pulling the image. Best/fusesoc on 1.4.0 counts as solved (reward 1), but it ended in Harbor's `AgentTimeoutError` (bug 3).
 
-One row per prediction in PREDICTIONS.md (the 3 interim rows and the 7 rows of the 2026-12-11 addendum). Use the name exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table.
+## 3. Tasks not solved
+
+From the verifier output. The A and B rows are the counted runs. Best's counted runs are _pending_ the reruns on `c340ddd`, so the Best rows below come from the earlier 1.4.0 runs and are reported for reference.
+
+| Task | Config | Cost | Tests failed | Why |
+|---|---|---|---|---|
+| copier-org__copier-2646 | B | $0.05 | 1 of 7: `test_cleanup_on_interrupt_during_git_clone` | B put its cleanup under `except Exception`, which does not catch `KeyboardInterrupt`, so a temp clone was left behind |
+| nesquena__hermes-webui-330_interface | A | $0.58 | 4 of 8: the three `skip_env` 1/true/yes tests and `test_api_key_set_in_os_environ_after_apply` | Neither model handled the required `HERMES_WEBUI_SKIP_ONBOARDING` variable. **The task is underspecified:** the tests need that variable, but the instruction never names it, because its Interface section is empty |
+| nesquena__hermes-webui-330_interface | B | $0.0334 (attempt 3, 46 calls, 1.6.0) | The same 4 of 8 | Same as A |
+| nesquena__hermes-webui-330_interface | Best (1.4.0) | $0.38 | 3 of 8: `test_skip_env_unset_leaves_default_false`, `test_api_key_set_in_os_environ_after_apply`, `test_no_key_provided_does_not_set_environ` | It marked onboarding complete whenever chat was ready. The other two failed with `FileNotFoundError` for `settings.json`, likely from a new early return. The same underspecification applies |
+| pyinfra-dev__pyinfra-1679_interface | B | $0.03 | 2 of 13: `test_connecttimeout_sets_timeout_kwarg`, `test_proxyjump_propagates_connecttimeout` | `ConnectTimeout` was not passed through, so the timeout stayed `None` |
+| pyinfra-dev__pyinfra-1679_interface | Best (1.4.0) | $0.17 | 1 of 13: `test_load_ssh_config_proxyjump` | "expected call not found": a mocked call got different arguments |
+| sigma67__ytmusicapi-909_interface | A | $0.23 | All: `ImportError` on `PlaylistSortOrder`, so no tests ran | The instruction specifies this class, and all three configurations skipped it |
+| sigma67__ytmusicapi-909_interface | B | $0.03 | All, same `ImportError` | Same |
+| sigma67__ytmusicapi-909_interface | Best (1.4.0) | $0.26 by receipt, $0.35 counting failed calls (bug 6) | All, same `ImportError` | Same |
+
+## 4. Prediction outcomes
+
+One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of the 2026-12-11 addendum. The name is used exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table. Only the Best reruns on the fixed plugin (`c340ddd`) count for the Best rows, as Kenan decided on 12 December. The 1.4.0 Best runs stay in this file as evidence. Rows that depend on Best stay `?` until the reruns finish.
 
 | Prediction | Outcome (1/0) | Evidence | Why it did or did not happen |
 |---|---|---|---|
-| Routing was off, but the cheap model still ran | ? | | |
-| Cache hit rate fell to zero overnight | ? | | |
-| Sessions stall on rate-limit errors at the afternoon peak | ? | | |
-| NVIDIA's free route rate-limits B and the router falls back to OpenRouter in at least one held-out run | ? | | |
-| At least one call goes to the paid OpenRouter listing (actual spend > $0) | ? | | |
-| B's reported cache hit rate is 0 across a whole run | ? | | |
-| Best fails a held-out task that A passes | ? | | |
-| The subtask tool is never called in any Best run | ? | | |
-| The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | ? | | |
-| The switch estimates miss the reported input cost by more than 50% on average in Best | ? | | |
+| Routing was off, but the cheap model still ran | 0 | `scripts/run-harbor.sh` never sets `COPPERLINE_ROUTING=off`, and no run used `/route off` | The off switch was never engaged |
+| Cache hit rate fell to zero overnight | 0 | Cache hit rate per run: B 91.6% to 96.2%, A pooled 87.4%. Only single early calls read 0 | Both providers report cached tokens, and Pi maps them correctly |
+| Sessions stall on rate-limit errors at the afternoon peak | 0 | Section 2: rows 3, 5, 6 and 7 | Scored strictly. Runs did stall on rate limits (Gemini per-minute and per-day, NVIDIA short-window), but at night, not at an afternoon peak. The mechanism the prediction named, a shared quota hit by parallel runs, did not occur, because runs went one at a time |
+| NVIDIA's free route rate-limits B and the router falls back to OpenRouter in at least one held-out run | 0 | NVIDIA did rate-limit B (bug 4), but no usage record uses an OpenRouter route | No OpenRouter key was set, so there was no route to fall back to |
+| At least one call goes to the paid OpenRouter listing (actual spend > $0) | 0 | `actual_cost_usd` is 0 in all 1,870 usage records and every receipt | Same reason |
+| B's reported cache hit rate is 0 across a whole run | 0 | B by run: 95.9%, 96.2%, 94.2%, 91.6%, 92.5% | NVIDIA reports cached tokens for Nemotron |
+| Best fails a held-out task that A passes | ? | pyinfra on 1.4.0: A passed, Best failed (1 of 13 tests) | _Pending_ the reruns: 1 if Best fails any task that A passed (copier, pyinfra or fusesoc) |
+| The subtask tool is never called in any Best run | ? | Best/fusesoc on 1.4.0 called `subtask` | _Pending_ the reruns |
+| The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | ? | 1.4.0: `strong-call-budget` fired 7 times in hermes and 665 times in the fusesoc sub-task, and `cost-ceiling` 118 times in fusesoc. None fired on copier 1.6.0 | _Pending_ the reruns |
+| The switch estimates miss the reported input cost by more than 50% on average in Best | ? | _pending: RESULTS.md "Switch estimates against reported usage"_ | |
+
 
 Brier score: _run `node --experimental-strip-types scripts/brier.ts` once every outcome is 0 or 1, and paste the line it prints._
 
-## Failures nobody predicted
-_Each one, with its run and its mechanism._
+## 5. Failures nobody predicted
+
+- **Provider wording decides whether Pi retries.** In bugs 2 and 5, Google answers both per-minute and per-day limits with "quota exceeded … billing", and Pi 1.8.0 treats that wording as final. The plugin's routing logic never ran, because Pi never asked it again.
+- **Switching models mid-task breaks Gemini's tool-call format** (bug 1). The cost model priced the switch, but did not know the switch was impossible without a format fix.
+- **A sub-task can outlive the whole task's time budget** (bug 3). The budget and ceiling rules kept it on the cheap model, but nothing ended it.
+- **The plugin's own key cooldowns overwrote each other** (bug 5). One 429 was counted twice, and the shorter cooldown won.
+- **The receipt undercounted failed calls** (bug 6).
+- **Harbor's setup timeouts when runs overlap** (section 2, rows 2 and 4). These are not plugin failures, but they cost two attempts.
+- **Some held-out tasks fail for every configuration for reasons routing cannot touch.** hermes is underspecified, and on ytmusicapi all three configurations skipped a class the instruction names.

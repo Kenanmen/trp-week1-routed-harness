@@ -3,18 +3,22 @@
 Every gap we know of, as of the commit that changes this file. We remove a line only when the repository shows that it is fixed.
 
 ## Evidence not yet gathered
-- **Live runs started on 11 December 2026 and the first ones failed on plugin bugs.** On copier-org__copier-2646, the Best run died on a Gemini thought-signature error after a B to A switch, and the A run died on per-minute 429s. Both are fixed in policy 1.4.0 (see below), tested offline only: 52 unit tests, plus real Pi 1.8.0 against a local mock provider (`tests/integration/run.sh`). RESULTS.md, FAILURES.md, CLAIMS.md results and MEMO.md are filled only from the held-out runs.
+- **The held-out runs span several plugin versions.**
+  - A and B were run on policies 1.3.0 to 1.6.0 (FAILURES.md lists which).
+  - Best is rerun on plugin `c340ddd`, policy 1.6.0.
+  - A/copier and Best/copier were each solved on their third attempt, after two broken ones.
+  - Every overnight fix is tested offline: unit tests, plus real Pi 1.8.0 against a local mock provider.
 - **Prices are unverified.** The A and B prices in `policy/policy.yaml` come from Pi 1.8.0's model catalog. For B, a second lookup gave lower prices ($0.02 in, $0.10 out, against $0.05 and $0.16). Both versions pass the 3x rule. Until the pages are checked, every reference cost carries this uncertainty.
 - **Cache lifetime is assumed.** It is set to 300 s for both models. Neither provider publishes an implicit-cache lifetime, and the drift section in RESULTS.md is where this gets checked.
 - **Effort and the cache are unverified.** We assume that changing effort keeps the cache, but have not verified it. NVIDIA's API ignores effort for Nemotron 3.5 Lightning (Pi catalog: `supportsReasoningEffort: false`), so effort changes only matter on A.
-- **Key rotation is untested on real providers.** The header swap (`before_provider_headers`) and the env-var key were tested with a mock provider only.
+- **Key rotation is untested on real providers.** We have not checked whether any run moved to a second key. The header swap (`before_provider_headers`) was tested with a mock provider only.
 - **The Gemini thought-signature fix is tested offline only.** A real Best run failed on 11 December when stepping up from Nemotron to Gemini (HTTP 400, missing thought_signature). The fix adds Google's documented skip value. It passes a unit test and a mock that rejects unsigned calls the way Gemini does, but no real Gemini call has used it yet.
 - **The per-minute 429 wait is tested offline only.** It was tested against a mock that returns Google-shaped 429 bodies. Without the wait, Pi stops after one per-minute 429. With it, the same request is resent to the same model and succeeds. Two things are not yet confirmed on real Gemini: the exact quotaId text for the input-tokens-per-minute limit (we match any `PerMinute`), and whether a Pi request timeout could cut a wait of up to 91 s short.
 - **The per-day move to B is tested offline only.** Before this fix, a per-day 429 on A ended the hermes-webui-330 Best run (12 December, plugin ca64397). To keep going on B, the plugin replaces Google's final-sounding error with a retryable one, and it does this only in Best. The tests cover this with a mock and with Pi's own retry check, but no real per-day limit has hit it yet. This fix leaves policy.yaml unchanged at 1.6.0. Only runs that hit A's daily limit behave differently.
 - **NVIDIA's limit window is inferred, not documented.** The bare-429 waits (20 to 120 s, at most about 5.5 minutes per request) come from run timings, where calls succeeded a few seconds after a 429. B runs on hermes-webui-330 ended twice on these 429s before 1.6.0.
 - **Extra Gemini keys may not help.** Google counts quota per project, and the plugin cannot tell which project a key belongs to. After a per-day limit, or once the waits are used up, it still moves to the next key.
 - **The pinned-to-A estimate cannot see a different path.** Since 1.4.0 it uses the measured cache share and output length. But a pinned A run may take more or fewer calls than the routed run the estimate is computed from.
-- **Harbor path is untested here.** The adapter imports and the run script builds the right commands (dry run with a stub), but `harbor run -t swe-rebench/<id>` through `harbor_adapter.copperline_pi:CopperlinePi` has not yet run end to end.
+- **The OpenRouter routes were never used.** No OpenRouter key was set, so B's two backup routes and the paid fallback never ran.
 
 ## Design limits
 - **The logistic engine is not fitted.** Its weights are hand-set (v0). They have not been fitted to any run.
@@ -27,6 +31,19 @@ Every gap we know of, as of the commit that changes this file. We remove a line 
 - **The paid fallback can spend money.** If both free routes for B are rate-limited, OpenRouter's paid listing is used and recorded in `actual_cost_usd`. Setting `allow_paid_routes: false` stops this.
 - **Pi version.** Pi is pinned to 1.8.0. Version 1.9.0 (9 December) was not tested.
 - **`/route` is not exercised end to end.** The interactive command (`/route`, `/route off`, `/route on`) has unit-level coverage of its parts (`explainLatest()`, the `off-switch` rule), but no automated test drives it inside a live session.
+
+- **A and B did not run at Pi's untouched default effort.** The brief asks for A "at default effort". Our pinned runs load the plugin, which sets effort on every call: medium, or high while a trouble signal lasts. A and B therefore used the same effort rule as Best, and only the model choice differed. We found this after the A runs, which used up the Gemini quota, so they were not rerun.
+- **The plugin edits two things it does not own.**
+  - It adds Google's skip value to the thought-signature field of foreign tool calls in Gemini requests. That is the only change to a request outside sub-tasks, and without it a switch into Gemini fails.
+  - In Best only, it rewrites Google's per-day 429 error into a retryable one, so that Pi retries and the router can move to B.
+
+  Both changes are logged as events.
+- **The receipt leaves out tokens on failed calls** (FAILURES.md, bug 6). On Best/ytmusicapi 1.4.0, the receipt says $0.2637 and the usage records say $0.3535. RESULTS.md counts the failed calls. The receipt is fixed after the final runs.
+- **Some decision records have no usage.** A call that fails before the provider answers has a decision record and a usage record with an error, but no tokens.
+- **The task outcome is joined after the run.** The plugin cannot know the verifier result while it runs. `scripts/export-traces.ts` adds it to each decision record in `traces/`.
+- **Best/fusesoc on 1.4.0 has no receipt.** The run was killed by Harbor's agent timeout before receipts were written during the run (fixed in 1.5.0).
+- **Harbor's setup timeout.** Two attempts hit Harbor's 360 s setup limit: one while running in parallel with another configuration, and one during the Node install. Runs are now one at a time.
+- **Two held-out tasks are not a fair test of routing.** hermes-webui-330 is underspecified: its tests need an environment variable the instruction never names. On ytmusicapi-909, every configuration skipped a class the instruction names.
 
 ## Process
 - **PREDICTIONS.md was committed at the interim with a "DRAFT" line, and is read as committed.** It names the earlier model pool (Hydrogen, Flash-Lite, Nemotron on NIM). The three incidents it predicts still apply to the current design.

@@ -73,3 +73,32 @@ test("brier: computed from PREDICTIONS.md and FAILURES.md outcomes", () => {
 	assert.equal(r.unmatched.length, 0);
 	assert.ok(Math.abs(r.score - (0.35 ** 2 + 0.45 ** 2) / 2) < 1e-12);
 });
+
+test("build-results: tokens reported on a failed call still count as cost, but not as a call", async () => {
+	const { appendFileSync } = await import("node:fs");
+	const runs = tmp();
+	trial(runs, "A", "t1", 1, [{ u: 1000, c: 0, o: 100, cost: [0.001, 0, 0.0005], ms: 1000 }]);
+	const f = join(runs, "A", "t1", "job", "trial-1", "agent", "copperline", "s.jsonl");
+	appendFileSync(f, JSON.stringify({ type: "usage", decision_id: "dx", error: "429", latency_ms: 50, actual_cost_usd: 0,
+		tokens: { input_uncached: 500, cache_read: 0, cache_write: 0, output: 0 },
+		reference_cost_usd: { uncached_input: 0.0004, cached_input: 0, output: 0, total: 0.0004 } }) + "\n");
+	const r = readTask(runs, "A", "t1");
+	assert.equal(r.calls, 1);
+	assert.ok(Math.abs(r.cost.total - 0.0019) < 1e-12);
+	assert.equal(r.latencies.length, 1);
+});
+
+test("export-traces: each decision carries its reported usage and the task outcome", async () => {
+	const { joinRecords } = await import("../scripts/export-traces.ts");
+	const lines = [
+		JSON.stringify({ type: "event", event: "start" }),
+		JSON.stringify({ type: "decision", decision_id: "d1", policy: { rule: "start" }, estimate: { stayUsd: 1, switchUsd: 2 } }),
+		JSON.stringify({ type: "usage", decision_id: "d1", tokens: { input_uncached: 5, cache_read: 7, cache_write: 0, output: 1 }, reference_cost_usd: { total: 0.1 }, actual_cost_usd: 0, latency_ms: 9 }),
+	];
+	const out = joinRecords(lines, { task_id: "t1", config: "Best", reward: 1, passed: true, trial: "x" }).map((l) => JSON.parse(l));
+	assert.equal(out.length, 2);
+	assert.equal(out[1].type, "decision");
+	assert.equal(out[1].reported_usage.tokens.cache_read, 7);
+	assert.equal(out[1].task_outcome.passed, true);
+	assert.equal(out[1].estimate.switchUsd, 2);
+});

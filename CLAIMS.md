@@ -20,13 +20,19 @@ Each claim has a confidence and the file behind it. The claims about results are
 | A B to A switch into Gemini no longer fails with "missing a thought_signature" | Medium (offline only) | Unit test in `tests/router.test.ts`; `GEMINI_A=1 tests/integration/run.sh` fails without the fix and passes with it. Not yet seen on a real Gemini call |
 | No API key is written to traces | High | `tests/router.test.ts` "no keys leak" |
 
-## About the results (evidence: RESULTS.md, filled after the held-out runs)
+## About the results (evidence: RESULTS.md)
+
+DRAFT, 12 December. A and B rows use the reported runs. Best rows are _pending_ the reruns on `c340ddd`.
 
 | Claim | Confidence | Evidence |
 |---|---|---|
-| _Best's cost per passed task compared with A's_ | _set from the runs_ | _RESULTS.md, Summary by configuration_ |
-| _Pass rate of Best compared with A, with the noise caveat_ | _set from the runs_ | _RESULTS.md, Where Best did worse than A_ |
-| _How well the switch estimates matched reported usage_ | _set from the runs_ | _RESULTS.md, Switch estimates against reported usage_ |
+| B (Nemotron) is much cheaper per task than A (Gemini Flash-Lite): $0.031 against $0.268 on average, about 9 times less, and cheaper on every task (3 to 19 times) | High for these 5 tasks | RESULTS.md, Summary (reference costs: B $0.155 total, A $1.340 total) |
+| B solves fewer tasks than A: 1 of 5 against 3 of 5 | Low. That is 2 tasks out of 5, close to run-to-run noise, with one run each | RESULTS.md, Per task |
+| Some tasks need only the cheap model: fusesoc passed on B for $0.015, against $0.22 on A | Medium (one task, one run each) | RESULTS.md, Per task |
+| _Best's cost per passed task compared with A's ($0.447)_ | _pending_ | _RESULTS.md, Summary_ |
+| _Best's pass rate compared with A's (3/5), with the noise caveat_ | _pending_ | _RESULTS.md, Where Best did worse than A_ |
+| _How well the switch estimates matched reported usage_ | _pending_ | _RESULTS.md, Switch estimates_ |
+| Each of the 6 runs broken on the first night was broken by the plugin (rate-limit handling, a Gemini format rule, or a sub-task with no stop rule), not by the model | High | FAILURES.md, sections 1 and 2 |
 
 ## Weakest claim
-_To be written after the runs: which claim above has the thinnest evidence, and why._
+"B solves fewer tasks than A." It rests on 5 tasks with one run each, and a two-task gap is within what reruns could change. The cost claim is much stronger: B was cheaper on every task, by 3 to 19 times.
