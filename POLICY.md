@@ -12,7 +12,7 @@ Only these two models are ever called. The code checks every request against thi
 | A (strong) | Gemini 3.5 Flash-Lite (Google AI Studio) | $0.30 | $0.03 | $2.50 |
 | B (cheap) | Nemotron 3.5 Lightning | $0.05 | $0.01 | $0.16 |
 
-A costs 6 times B on input and about 15 times on output. **Unverified:** these prices come from Pi 1.8.0's model catalog. Google's figures agree with a second source (getmaxim.ai, 9 December). For B, another lookup showed OpenRouter at $0.02 in and $0.10 out. Both versions pass the 3x rule. Check both pricing pages before the final runs.
+A costs 6 times B on input and about 15 times on output. **Unverified:** these prices come from Pi 1.8.0's model catalog. Google's figures agree with a second source (getmaxim.ai, 9 December). For B, another lookup showed OpenRouter at $0.02 in and $0.10 out. Both versions pass the 3x rule. They were not re-checked against the pricing pages before the runs (KNOWN_GAPS.md).
 
 **How B is reached, in order** [`chosen.provider` in each record]:
 1. NVIDIA's own free API (build.nvidia.com), model `nvidia/nemotron-3.5-lightning-30b-a3b`.
@@ -65,14 +65,14 @@ If the conversation grows past 90% of B's 262K-token window, the work moves to A
 - **Bare 429 (no delay, no quota id, as NVIDIA sends):** treated as a short-window limit. Wait 20, 40, 60, 90, then 120 seconds, resending the same request to the same model each time (`bare_429_wait_seconds`). A 429 that says per-day is not waited on.
 - **Per-day 429:** the route rests for an hour. In Best the task carries on on the other tier, if it has a free route and no floor requires this one. Pinned runs (A or B) stop.
 - **Other 429s (per-day, or waits used up):** wait (Retry-After, or 5, 15 then 45 seconds; one hour for a per-day Gemini limit) and use the next key of the same route. If every key is cooling down, use the tier's next route (see rule 1). If every route is out, use the other tier, unless a floor forbids it.
-- **503 (overloaded):** retry on the same key. After 2 in a row, use the next key.
+- **503 (overloaded):** retry on the same key. After 2 in a row, use the next key. A 503 never moves the task to the other tier: when every Gemini key is overloaded, Pi's own retries run out and the session ends (FAILURES.md bug 8, KNOWN_GAPS.md).
 - **413 (request too large):** switch to the other tier, because retrying will not help.
 
 ## 10. The off switch [`off-switch`]
 Typing `/route off` (or setting `COPPERLINE_ROUTING=off`) pins every call to **A**, the model Copperline runs today. `/route on` turns routing back on.
 
 ## 10b. Pinned measurement runs [`pinned`]
-For the baseline measurements, configurations A and B pin every call to one model (`COPPERLINE_PIN=A` or `COPPERLINE_PIN=B`). The plugin still records usage, but it never switches.
+For the baseline measurements, configurations A and B pin every call to one model (`COPPERLINE_PIN=A` or `COPPERLINE_PIN=B`). The plugin still records usage, but it never switches. Pinned runs keep Pi's own thinking level and do not apply the effort rule; this came after the counted runs, which used the effort rule in A and B too (KNOWN_GAPS.md).
 
 ## 10c. Out-of-loop requests [`direct-request` event]
 Requests that Pi makes outside the agent loop, such as writing a compaction summary, go to the model and route of the last call, so they reuse its cache. They are always one of the allowed models.
