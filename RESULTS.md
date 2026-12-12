@@ -24,8 +24,8 @@ Cost per passed task is the total cost divided by the number of tasks passed. Wi
 | Task | A | B | Best (pending rerun on `c340ddd`) |
 |---|---|---|---|
 | copier-org__copier-2646 | passed, $0.165 | failed, $0.05 | _pending_ (passed on 1.4.0 at $0.17 and on 1.6.0 at $0.151) |
-| nesquena__hermes-webui-330_interface | failed, $0.58 | failed, $0.03 | _pending_ (failed on 1.4.0 at $0.38, 3 of 8 tests; the 1.6.0 rerun was broken by Gemini's daily limit, FAILURES.md bug 5) |
-| pyinfra-dev__pyinfra-1679_interface | passed, $0.145 | failed, $0.03 | _pending_ (failed on 1.4.0 at $0.17, 1 of 13 tests) |
+| nesquena__hermes-webui-330_interface | failed, $0.58 | failed, $0.03 | **failed, $0.2496** (3 of 8 tests failed; final run on `c340ddd`) |
+| pyinfra-dev__pyinfra-1679_interface | passed, $0.145 | failed, $0.03 | **failed, $0.3653** (2 of 13 tests failed; Harbor agent timeout at 3,000 s while the main agent looped, FAILURES.md bug 7; final run on `c340ddd`) |
 | olofk__fusesoc-776_interface | passed, $0.22 | passed, $0.015 | _pending_ (passed on 1.4.0 at **$1.2333**, 844 calls, about 5.6 times A, ended in Harbor's agent timeout: FAILURES.md bug 3) |
 | sigma67__ytmusicapi-909_interface | failed, $0.23 | failed, $0.03 | _pending_ (failed on 1.4.0 at $0.26 by the receipt, $0.35 counting failed calls; no tests ran) |
 

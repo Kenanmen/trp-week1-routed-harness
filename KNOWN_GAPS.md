@@ -38,6 +38,7 @@ Every gap we know of, as of the commit that changes this file. We remove a line 
   - In Best only, it rewrites Google's per-day 429 error into a retryable one, so that Pi retries and the router can move to B.
 
   Both changes are logged as events.
+- **No loop guard for the main session.** In the final Best/pyinfra run, the main agent repeated the same command about 96 times after its last edit. `turnsWithoutProgress` reached 110, and Harbor stopped it at 3,000 s (FAILURES.md bug 7). The 1.5.0 stop rule covers sub-tasks only. Nothing ends or redirects a main session that makes no progress. Once the strong-call budget is used up, the session stays on B however long it loops. A guard was not added while the final Best runs were in progress, so that all of them ran on one plugin version.
 - **The receipt leaves out tokens on failed calls** (FAILURES.md, bug 6). On Best/ytmusicapi 1.4.0, the receipt says $0.2637 and the usage records say $0.3535. RESULTS.md counts the failed calls. The receipt is fixed after the final runs.
 - **Some decision records have no usage.** A call that fails before the provider answers has a decision record and a usage record with an error, but no tokens.
 - **The task outcome is joined after the run.** The plugin cannot know the verifier result while it runs. `scripts/export-traces.ts` adds it to each decision record in `traces/`.
