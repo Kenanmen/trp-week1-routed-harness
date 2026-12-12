@@ -9,7 +9,7 @@ import { features, policy } from "./helpers.ts";
 const alwaysB: EngineAdvice = { engine: "fake", tier: "B", effort: "low", confidence: 1, why: "always cheap" };
 
 test("policy file loads with both models and a version", () => {
-	assert.equal(policy.version, "1.5.0");
+	assert.equal(policy.version, "1.6.0");
 	assert.equal(policy.models.A.id, "gemini-3.5-flash-lite");
 	assert.equal(policy.models.B.routes[0].provider, "nvidia");
 	assert.deepEqual(policy.models.B.routes.map((r) => r.paid), [false, false, true]);

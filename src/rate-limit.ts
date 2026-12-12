@@ -63,11 +63,16 @@ export function classifyRateLimit(bodyText: string, retryAfterHeader?: string | 
 export interface WaitPolicy {
 	maxWaits: number;
 	maxDelaySeconds: number;
+	/** Waits for a bare 429 (no delay, no quota id, nothing saying per-day). Empty: pass it through. */
+	bareWaitSeconds?: number[];
 }
 
 export interface WaitEvent {
 	kind: RateLimitKind;
 	action: "wait" | "pass-through";
+	/** True when the provider gave no delay and the wait came from bare_429_wait_seconds. */
+	bare?: boolean;
+	maxWaits?: number;
 	waitSeconds?: number;
 	attempt: number;
 	quotaIds: string[];
@@ -104,17 +109,28 @@ export function makeRetryingFetch(
 		const url = baseRequest ? baseRequest.url : String(input);
 		for (let attempt = 0; ; attempt++) {
 			const res = await inner(baseRequest ? baseRequest.clone() : input, init);
-			if (res.status !== 429 || !resendable || policy.maxWaits <= 0) return res;
+			if (res.status !== 429 || !resendable) return res;
 			const text = await res.clone().text();
 			const info = classifyRateLimit(text, res.headers.get("retry-after"));
 			const delay = info.retryDelaySeconds;
-			const waitable = info.kind !== "day" && delay !== undefined && delay <= policy.maxDelaySeconds && attempt < policy.maxWaits;
-			if (!waitable) {
-				onEvent({ kind: info.kind, action: "pass-through", attempt, quotaIds: info.quotaIds, url });
+			const bareSteps = policy.bareWaitSeconds ?? [];
+			let waitSeconds: number | null = null;
+			let bare = false;
+			let maxWaits = policy.maxWaits;
+			if (info.kind !== "day" && delay !== undefined) {
+				// The provider said how long: wait that, plus a little margin.
+				if (delay <= policy.maxDelaySeconds && attempt < policy.maxWaits) waitSeconds = delay + 1;
+			} else if (info.kind !== "day" && info.quotaIds.length === 0) {
+				// Bare 429 (e.g. NVIDIA's {"status":429,"title":"Too Many Requests"}): a short-window limit.
+				bare = true;
+				maxWaits = bareSteps.length;
+				if (attempt < bareSteps.length) waitSeconds = bareSteps[attempt];
+			}
+			if (waitSeconds === null) {
+				onEvent({ kind: info.kind, action: "pass-through", attempt, quotaIds: info.quotaIds, url, bare, maxWaits });
 				return res;
 			}
-			const waitSeconds = delay + 1; // a little margin past the provider's own delay
-			onEvent({ kind: info.kind, action: "wait", waitSeconds, attempt: attempt + 1, quotaIds: info.quotaIds, url });
+			onEvent({ kind: info.kind, action: "wait", waitSeconds, attempt: attempt + 1, quotaIds: info.quotaIds, url, bare, maxWaits });
 			await sleepMs(waitSeconds * 1000, init?.signal ?? baseRequest?.signal);
 		}
 	}) as typeof fetch;

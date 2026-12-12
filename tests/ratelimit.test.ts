@@ -111,3 +111,27 @@ test("pinned-to-A estimate scales B's output by A/B mean output when both are me
 	const est = estimatePinnedToA(rows, policy);
 	assert.equal(est.basis.output_scale, 3);
 });
+
+test("bare 429 (NVIDIA: no delay, no quota id) waits the bare steps on the same request, then passes through", async () => {
+	const BARE = JSON.stringify({ status: 429, title: "Too Many Requests" });
+	assert.equal(classifyRateLimit(BARE).kind, "unknown");
+	const seen: any[] = [], events: WaitEvent[] = [], slept: number[] = [];
+	const steps = policy.rateLimitWait.bareWaitSeconds;
+	assert.deepEqual(steps, [20, 40, 60, 90, 120]);
+	const f = makeRetryingFetch(fakeFetch([[429, BARE], [429, BARE], [200, "{}"]], seen), policy.rateLimitWait, (e) => events.push(e), async (ms) => { slept.push(ms); });
+	const url = "https://integrate.api.nvidia.com/v1/chat/completions";
+	assert.equal((await f(url, { method: "POST", body: '{"model":"nvidia/nemotron-3.5-lightning-30b-a3b"}' })).status, 200);
+	assert.deepEqual(slept, [20_000, 40_000]);
+	assert.ok(seen.every((s) => s.url === url && s.body === seen[0].body)); // same model, same request
+	assert.ok(events.every((e) => e.bare && e.action === "wait"));
+	// All steps used: the 429 reaches Pi (and the router's key/route fallback).
+	const all = Array.from({ length: steps.length + 1 }, () => [429, BARE] as [number, string]);
+	const seen2: any[] = [], ev2: WaitEvent[] = [];
+	const g = makeRetryingFetch(fakeFetch(all, seen2), policy.rateLimitWait, (e) => ev2.push(e), async () => {});
+	assert.equal((await g(url, { method: "POST", body: "{}" })).status, 429);
+	assert.equal(seen2.length, steps.length + 1);
+	assert.equal(ev2.at(-1)!.action, "pass-through");
+	// A bare 429 that says per-day is not waited on.
+	const h = makeRetryingFetch(fakeFetch([[429, "daily request limit reached"]], []), policy.rateLimitWait, () => {}, async () => { throw new Error("should not wait"); });
+	assert.equal((await h(url, { method: "POST", body: "{}" })).status, 429);
+});

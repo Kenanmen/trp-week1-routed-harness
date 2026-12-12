@@ -12,7 +12,7 @@ LOG = sys.argv[2] if len(sys.argv) > 2 else "mock-requests.jsonl"
 # MOCK_429=minute|day: the first Gemini-format request gets a 429 shaped like Google's (QuotaFailure +
 # RetryInfo). "minute" uses a per-minute quotaId and a 2s delay; "day" a per-day quotaId and "1s".
 MOCK_429 = os.environ.get("MOCK_429", "")
-STATE = {"gemini_calls": 0}
+STATE = {"gemini_calls": 0, "openai_calls": 0}
 # MOCK_SUBTASK=1: the parent's first call asks for the `subtask` tool; inside the sub-task (its prompt
 # holds the spec) the model loops forever on a harmless command without progress, like the fusesoc run.
 MOCK_SUBTASK = os.environ.get("MOCK_SUBTASK", "") == "1"
@@ -25,6 +25,18 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
         if ":streamGenerateContent" in self.path:
             return self.gemini(body)
+        STATE["openai_calls"] += 1
+        # MOCK_429=bare: the first OpenAI-format request gets NVIDIA's bare 429 (no Retry-After, no delay).
+        if MOCK_429 == "bare" and STATE["openai_calls"] == 1:
+            data = json.dumps({"status": 429, "title": "Too Many Requests"}).encode()
+            with open(LOG, "a") as f:
+                f.write(json.dumps({"t": time.time(), "model": body.get("model"), "status": 429, "bare": True}) + "\n")
+            self.send_response(429)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         msgs = body.get("messages", [])
         n_tool_results = sum(1 for m in msgs if m.get("role") == "tool")
         prompt_chars = len(json.dumps(msgs))

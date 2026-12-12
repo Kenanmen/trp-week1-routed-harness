@@ -1,7 +1,7 @@
 # Copperline routing policy.
 # This file is the only place routing rules live. POLICY.md explains each rule in plain words.
 # The decision engines only give advice; every rule below is applied AFTER the engine answers.
-version: 1.5.0
+version: 1.6.0
 updated: 2026-12-11
 
 # 1. Which models the router may use. Nothing outside this list is ever called.
@@ -118,6 +118,9 @@ errors:
   rate_limit_wait:
     max_waits: 3
     max_delay_seconds: 90
+    # A bare 429 with no delay and no quota id (NVIDIA: {"status":429,"title":"Too Many Requests"}) is a
+    # short-window limit: calls succeed again seconds later. Wait these steps, same model and key.
+    bare_429_wait_seconds: [20, 40, 60, 90, 120]
 
 # 10. The off switch. `/route off` or COPPERLINE_ROUTING=off pins every call to this tier.
 off_switch_pins: A

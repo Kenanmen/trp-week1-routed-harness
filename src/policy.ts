@@ -70,6 +70,7 @@ export function parsePolicy(text: string): Policy {
 		rateLimitWait: {
 			maxWaits: y.errors?.rate_limit_wait?.max_waits ?? 3,
 			maxDelaySeconds: y.errors?.rate_limit_wait?.max_delay_seconds ?? 90,
+			bareWaitSeconds: y.errors?.rate_limit_wait?.bare_429_wait_seconds ?? [20, 40, 60, 90, 120],
 		},
 		offSwitchPins: y.off_switch_pins ?? "A",
 		subtasks: {

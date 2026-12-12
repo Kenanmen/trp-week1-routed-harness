@@ -54,6 +54,7 @@ npx tsc --noEmit                  # type check
 tests/integration/run.sh          # real Pi + plugin + a local mock provider
 GEMINI_A=1 tests/integration/run.sh  # same, with model A speaking the Gemini API (B to A switch check)
 GEMINI_A=1 MOCK_429=minute tests/integration/run.sh  # Gemini per-minute 429: waits, resends to the same model
+MOCK_429=bare COPPERLINE_PIN=B AUTOSELECT=1 tests/integration/run.sh  # NVIDIA-style bare 429: waits, same model
 MOCK_SUBTASK=1 tests/integration/run.sh  # a sub-task that loops without progress is stopped; parent finishes
 node --experimental-strip-types scripts/replay.ts policy/policy.yaml traces/*.jsonl
 ```

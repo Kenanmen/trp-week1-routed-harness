@@ -97,13 +97,15 @@ export default function (pi: ExtensionAPI) {
 	// key). Pi itself would stop on Gemini's "quota exceeded" wording. Pi's providers read
 	// globalThis.fetch per request, so wrapping it here covers them. Active in A, B and Best.
 	const rlw = policy.rateLimitWait;
-	if (rlw.maxWaits > 0 && !(globalThis.fetch as any).__copperline) {
+	if ((rlw.maxWaits > 0 || rlw.bareWaitSeconds.length > 0) && !(globalThis.fetch as any).__copperline) {
 		const wrapped = makeRetryingFetch(globalThis.fetch.bind(globalThis), rlw, (e) => {
 			const host = (() => { try { return new URL(e.url).host; } catch { return "provider"; } })();
 			const ids = e.quotaIds.length ? ` (${e.quotaIds.join(", ")})` : "";
-			if (e.action === "wait") router?.event("http-429-wait", `${e.kind} rate limit on ${host}${ids}: waiting ${e.waitSeconds}s, then resending the same request to the same model (wait ${e.attempt} of ${rlw.maxWaits})`);
+			const label = e.bare ? "short-window rate limit (bare 429, no delay given)" : `${e.kind} rate limit`;
+			if (e.action === "wait") router?.event("http-429-wait", `${label} on ${host}${ids}: waiting ${e.waitSeconds}s, then resending the same request to the same model (wait ${e.attempt} of ${e.maxWaits})`);
 			else {
-				router?.event("http-429-pass", `${e.kind} rate limit on ${host}${ids}: not waiting (per-day limit, no usable delay, or waits used up)`);
+				const why = e.kind === "day" ? "per-day limit" : e.bare ? `all ${e.maxWaits} waits used` : "delay too long or waits used up";
+				router?.event("http-429-pass", `${label} on ${host}${ids}: not waiting (${why})`);
 				if (e.kind === "day" && pendingRouteKey) router?.onDailyLimit(pendingRouteKey);
 			}
 		});
