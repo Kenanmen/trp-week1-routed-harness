@@ -146,7 +146,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			skipNextStatus = false;
 			const reason: RequestReason = level === "subtask" && r.mem.callIndex === 0 ? "subtask" : (request.reason as RequestReason);
-			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage);
+			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage, Date.now(), request.thinkingLevel);
 			// A sub-task ends itself when it stops making progress or hits its caps: it tells the parent
 			// (which stops the process and returns the last message) via a marker on stderr.
 			if (level === "subtask" && !stopSignalled && r.lastFeatures) {

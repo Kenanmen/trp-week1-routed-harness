@@ -95,7 +95,12 @@ export class Router {
 	}
 
 	/** Called before every LLM request. */
-	route(messages: readonly Msg[], reason: RequestReason, failedError: string | undefined, now = Date.now()): RouteResult {
+	/**
+	 * @param piEffort Pi's own selected thinking level for this request. Pinned configurations (A and B)
+	 *   use it unchanged, so they run Pi at its default effort as the brief asks; only Best applies
+	 *   the plugin's effort rule.
+	 */
+	route(messages: readonly Msg[], reason: RequestReason, failedError: string | undefined, now = Date.now(), piEffort?: string): RouteResult {
 		if (this.pending) {
 			// The previous request never produced a final message (e.g. a transport error before Pi retried).
 			this.onAssistantMessage({ role: "assistant", stopReason: "error", errorMessage: failedError ?? "no response recorded" }, now);
@@ -130,7 +135,15 @@ export class Router {
 			}
 		}
 		if (this.pinTier && !this.routingOff) {
-			d = { ...d, tier: this.pinTier, rule: "pinned", ruleText: `This run is pinned to ${this.pinTier} (configuration ${this.pinTier}).`, switched: false };
+			d = {
+				...d,
+				tier: this.pinTier,
+				rule: "pinned",
+				ruleText: `This run is pinned to ${this.pinTier} (configuration ${this.pinTier})${piEffort ? `, at Pi's own effort (${piEffort})` : ""}.`,
+				switched: false,
+				// Pinned runs are the baselines: Pi's own thinking level, not the plugin's effort rule.
+				effort: (piEffort ?? d.effort) as Effort,
+			};
 		}
 		const spec = this.policy.models[d.tier];
 		const picked = this.pickRoute(d.tier, now);

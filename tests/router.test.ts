@@ -157,3 +157,20 @@ test("gemini compat: foreign tool calls get the documented skip signature; Gemin
 	assert.equal(payload.contents[1].parts[0].hasOwnProperty("thoughtSignature"), false); // input not mutated
 	assert.equal(addGeminiSkipSignatures({ messages: [] }).patched, 0); // non-Gemini payloads pass through
 });
+
+test("pinned runs (A and B) use Pi's own effort; Best applies the plugin's effort rule", () => {
+	const msgs = [user("x"), assistantCall("bash", { command: "make" }), toolResult("exit code 1", true), assistantCall("bash", { command: "make" }), toolResult("exit code 1", true), assistantCall("bash", { command: "make" }), toolResult("exit code 1", true)];
+	for (const pin of ["A", "B"] as const) {
+		const r = new Router(policy, new RulesEngine(), { session: `pin${pin}`, traceDir: tmp(), pinTier: pin, env: {} });
+		const d = r.route(msgs, "continuation", undefined, 0, "medium");
+		assert.equal(d.tier, pin);
+		assert.equal(d.effort, "medium"); // Pi's default, not "high" for the trouble signal
+		const rec = r.trace.records.find((x: any) => x.type === "decision") as any;
+		assert.equal(rec.chosen.effort, "medium");
+		assert.match(rec.policy.rule_text, /Pi's own effort \(medium\)/);
+	}
+	const best = new Router(policy, new RulesEngine(), { session: "best", traceDir: tmp(), env: {} });
+	// Best ignores Pi's level and uses the policy's (here the start effort, medium, though Pi says low).
+	// The integration test shows Best at "high" on a step-up, against "medium" in pinned A and B.
+	assert.equal(best.route(msgs, "user", undefined, 0, "low").effort, policy.start.effort);
+});

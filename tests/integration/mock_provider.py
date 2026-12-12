@@ -41,7 +41,7 @@ class H(BaseHTTPRequestHandler):
         n_tool_results = sum(1 for m in msgs if m.get("role") == "tool")
         prompt_chars = len(json.dumps(msgs))
         with open(LOG, "a") as f:
-            f.write(json.dumps({"t": time.time(), "model": body.get("model"), "tool_results": n_tool_results,
+            f.write(json.dumps({"t": time.time(), "model": body.get("model"), "effort": body.get("reasoning_effort"), "tool_results": n_tool_results,
                                 "auth_slot": (self.headers.get("authorization") or "")[-3:]}) + "\n")
         prompt_tokens = prompt_chars // 4
         usage = {"prompt_tokens": prompt_tokens, "completion_tokens": 20, "total_tokens": prompt_tokens + 20,

@@ -28,7 +28,7 @@ The script reads the task ids from the hub links in `HELDOUT.md` (left exactly a
 - A and B load the plugin in pinned mode (`COPPERLINE_PIN`), so all three configurations use the same key rotation and the same usage records. The plugin never switches models in A or B.
 - No turn cap: Harbor's `max_turns` is not set.
 - Traces land in `runs/<config>/…/agent/copperline/*.jsonl`. Each one opens with a `start` event (policy, engine, keys by slot) and an `autoselect` event, which show the plugin was loaded in that Harbor run.
-- **Effort in A and B:** the plugin sets effort on every call (medium, or high while a trouble signal lasts), including the pinned runs. A did not run at Pi's untouched default effort (KNOWN_GAPS.md).
+- **Effort in A and B:** all counted A and B runs used the plugin's effort rule (medium, or high while a trouble signal lasts), so A did not run at Pi's untouched default effort. After the runs, the code was changed so that a pinned run passes Pi's own thinking level through (its default is `medium`), and only Best applies the effort rule. The runs were not repeated, because the Gemini quota was spent (KNOWN_GAPS.md).
 - Attempts broken by a plugin bug or by Harbor setup are kept outside the counted folders, under `runs/broken/<config>/`. Last night's policy 1.4.0 Best runs, replaced by reruns on the fixed plugin, are under `runs/superseded/Best/`. They are listed in FAILURES.md.
 
 ## Environment variables

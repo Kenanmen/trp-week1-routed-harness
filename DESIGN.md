@@ -41,7 +41,7 @@ It is logged as a `subtask-spec` event. A sub-task stops at 80 calls, 900 s, 25 
 ## Stability and effort
 - **Hold.** After a switch, softer reasons to switch again wait 3 calls. Trouble signals, floors, errors and context fit are not held.
 - **Budget.** At most 40 calls on A per task, and $1 per task including sub-tasks.
-- **Effort.** Effort is set on every call, separately from the model: high while a trouble signal lasts, medium otherwise. Decision records mark `effort_changed`.
+- **Effort.** In Best, effort is set on every call, separately from the model: high while a trouble signal lasts, medium otherwise. Decision records mark `effort_changed`. The pinned baselines (A and B) keep Pi's own default effort. That change came after the counted runs, which applied the effort rule in A and B too (KNOWN_GAPS.md).
 
 ## Switch-cost model (`src/cost.ts`)
 `estimateStayVsSwitch()` runs inside `decide()`, before `route()` returns, so every estimate exists before the switch it prices.

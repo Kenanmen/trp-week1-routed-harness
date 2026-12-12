@@ -32,7 +32,7 @@ Every gap we know of, as of the commit that changes this file. We remove a line 
 - **Pi version.** Pi is pinned to 1.8.0. Version 1.9.0 (9 December) was not tested.
 - **`/route` is not exercised end to end.** The interactive command (`/route`, `/route off`, `/route on`) has unit-level coverage of its parts (`explainLatest()`, the `off-switch` rule), but no automated test drives it inside a live session.
 
-- **A and B did not run at Pi's untouched default effort.** The brief asks for A "at default effort". Our pinned runs load the plugin, which sets effort on every call: medium, or high while a trouble signal lasts. A and B therefore used the same effort rule as Best, and only the model choice differed. We found this after the A runs, which used up the Gemini quota, so they were not rerun.
+- **The counted A and B runs did not use Pi's default effort.** The brief asks for A "at default effort". Every counted A and B run used the plugin's effort rule: medium, or high while a trouble signal lasts. So A and B used the same effort rule as Best, and only the model choice differed. This was fixed in code after the runs: a pinned run now passes Pi's own thinking level through unchanged (`tests/router.test.ts`; in the integration mock, pinned A and B log `medium` on every call). The runs were not repeated, because the Gemini quota was spent.
 - **The plugin edits two things it does not own.**
   - It adds Google's skip value to the thought-signature field of foreign tool calls in Gemini requests. That is the only change to a request outside sub-tasks, and without it a switch into Gemini fails.
   - In Best only, it rewrites Google's per-day 429 error into a retryable one, so that Pi retries and the router can move to B.
