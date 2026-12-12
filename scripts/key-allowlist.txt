@@ -1,3 +1,5 @@
 # sha256 hashes of strings that match a key pattern but are known to be public, not ours.
 # One hash per line. Get a hash with: scripts/check-no-keys.sh --hashes runs
 # Literal values of our own keys (from .env and the environment) are always reported, whatever is listed here.
+# ytmusicapi public YouTube Music web client key, from ytmusicapi's own code (seen in a git diff in A/ytmusicapi). Not ours.
+fc5fe3f49674c80d68c791a66b98ceed79eeadea999d9af362c01641f31b5cc1

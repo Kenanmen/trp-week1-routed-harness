@@ -61,6 +61,7 @@ shapes+="|[A-Za-z_]*(API_?KEYS?|TOKEN|SECRET)${q}[[:space:]]*[=:][[:space:]]*${q
 shapes+="|(x-goog-api-key|api[_-]?key|apiKey)${q}[[:space:]]*[=:][[:space:]]*${q}[A-Za-z0-9._-]{16,}"
 shapes+="|[Bb]earer[[:space:]]+[A-Za-z0-9._-]{20,}"
 # Pattern hits can be allowlisted; literal key values from step 1 never are.
+#  - Code identifiers are skipped: a name = value match whose value has no digit.
 #  - Placeholders are skipped: a match containing test, fake, dummy, example, sample, placeholder,
 #    redacted, xxxx or your_ / your- (e.g. "OPENAI_API_KEY=test-key-123...").
 #  - scripts/key-allowlist.txt lists sha256 hashes of matched strings that are known to be public,
@@ -74,6 +75,11 @@ while IFS= read -r m; do
   if printf '%s' "$text" | grep -qiE 'test|fake|dummy|example|sample|placeholder|redacted|xxxx|your[_-]'; then
     nallowed=$((nallowed + 1)); continue
   fi
+  # A "name = value" match whose value has no digit is a code identifier (e.g. api_key=resolved_key), not a key.
+  case "$text" in AIza*|AQ.*|nvapi-*|sk-*|[Bb]earer*) ;; *)
+    val="${text##*[=:]}"; val="$(printf '%s' "$val" | tr -d "\"' ")"
+    if ! printf '%s' "$val" | grep -q '[0-9]'; then nallowed=$((nallowed + 1)); continue; fi ;;
+  esac
   h="$(printf '%s' "$text" | sha)"
   if [ -f "$allowfile" ] && grep -v '^#' "$allowfile" | grep -qx "$h"; then
     nallowed=$((nallowed + 1)); continue

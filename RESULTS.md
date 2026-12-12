@@ -75,6 +75,8 @@ Drift explanation _(written by hand, measured from the same usage records)_:
 ## What the runs show _(written by hand)_
 
 - **Best did not beat A.** It solved 2 tasks to A's 3, for almost the same total cost ($1.349 against $1.340), so its cost per passed task was higher ($0.674 against $0.447).
+- **Where Best was cheaper than A:** hermes ($0.250 against $0.580, both failed) and copier ($0.151 against $0.165, both passed). **Where it cost more:** pyinfra ($0.365 against $0.145, and failed) and ytmusicapi ($0.363 against $0.232, both failed).
+- **Part of Best's cost was spent on calls that failed.** These totals count tokens reported on calls that then errored (rate limits, 503s). By the receipts alone, which leave those out (FAILURES.md, bug 6), Best's total is about $0.98.
 - **B was about 9 times cheaper in total than A, but solved 1 task to A's 3.**
 - **fusesoc is the case for a cheap model, and routing did not capture it.** B passed it for $0.015. Best and A each spent $0.22.
 - **hermes failed on every configuration.** Its tests need an environment variable (`HERMES_WEBUI_SKIP_ONBOARDING`) that the instruction never mentions.
