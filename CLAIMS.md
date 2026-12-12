@@ -22,16 +22,16 @@ Each claim has a confidence and the file behind it. The claims about results are
 
 ## About the results (evidence: RESULTS.md)
 
-DRAFT, 12 December. A and B rows use the reported runs. Best rows are _pending_ the reruns on `c340ddd`.
+DRAFT, 12 December, ~11:15 UTC. All rows use the counted runs. Best ran on policy 1.6.0 (`c340ddd`; copier on `ca64397`).
 
 | Claim | Confidence | Evidence |
 |---|---|---|
 | B (Nemotron) is much cheaper per task than A (Gemini Flash-Lite): $0.031 against $0.268 on average, about 9 times less, and cheaper on every task (3 to 19 times) | High for these 5 tasks | RESULTS.md, Summary (reference costs: B $0.155 total, A $1.340 total) |
 | B solves fewer tasks than A: 1 of 5 against 3 of 5 | Low. That is 2 tasks out of 5, close to run-to-run noise, with one run each | RESULTS.md, Per task |
 | Some tasks need only the cheap model: fusesoc passed on B for $0.015, against $0.22 on A | Medium (one task, one run each) | RESULTS.md, Per task |
-| _Best's cost per passed task compared with A's ($0.447)_ | _pending_ | _RESULTS.md, Summary_ |
-| _Best's pass rate compared with A's (3/5), with the noise caveat_ | _pending_ | _RESULTS.md, Where Best did worse than A_ |
-| _How well the switch estimates matched reported usage_ | _pending_ | _RESULTS.md, Switch estimates_ |
+| Routing did not save money on these 5 tasks: Best cost $1.349 in total against A's $1.340, and $0.674 per passed task against A's $0.447 | Medium. The totals are measured, but one run per task, and Best's total includes $0.37 of tokens on calls that failed | RESULTS.md, Summary and Best against A |
+| Best passed 2 of 5 against A's 3 of 5 | Low. One task, within run-to-run noise. The task Best lost (pyinfra) was lost to an agent loop, not to the cheap model's code | RESULTS.md, Where Best did worse than A; FAILURES.md bug 7 |
+| _How well the switch estimates matched reported usage_ | _to fill from the generated RESULTS.md_ | _RESULTS.md, Switch estimates_ |
 | Each of the 6 runs broken on the first night was broken by the plugin (rate-limit handling, a Gemini format rule, or a sub-task with no stop rule), not by the model | High | FAILURES.md, sections 1 and 2 |
 
 ## Weakest claim

@@ -1,6 +1,6 @@
 # Failures
 
-DRAFT, 12 December 2026, ~06:45 UTC. Written from the traces and verifier output reported by the Mac run thread, plus the fixes on `main`. The Best runs are being rerun on plugin commit `c340ddd` (policy 1.6.0) after Gemini's daily reset (08:00 UTC). Every line marked _pending_ is filled from those reruns. Lines marked _to confirm_ need a look at the trace or verifier output on Kenan's Mac, under `runs/`.
+DRAFT, 12 December 2026, ~11:15 UTC. Written from the traces and verifier output reported by the Mac run thread, plus the fixes on `main`. All counted runs are finished; the Best runs that count were made on plugin `c340ddd` (copier on `ca64397`), policy 1.6.0. Lines marked _to confirm_ need a look at the trace or verifier output on Kenan's Mac, under `runs/`.
 
 ## 1. Plugin bugs the live runs found (all fixed, then rerun)
 
@@ -42,7 +42,7 @@ Also: the first test Harbor run, against the mock, timed out while pulling the i
 
 ## 3. Tasks not solved
 
-From the verifier output. The A and B rows are the counted runs. Best's counted runs are _pending_ the reruns on `c340ddd`, so the Best rows below come from the earlier 1.4.0 runs and are reported for reference.
+From the verifier output. Rows marked "Best (final)" are the counted runs on policy 1.6.0. Rows marked "Best (1.4.0)" are the superseded runs in `runs/superseded/Best/`, kept for reference.
 
 | Task | Config | Cost | Tests failed | Why |
 |---|---|---|---|---|
@@ -51,6 +51,9 @@ From the verifier output. The A and B rows are the counted runs. Best's counted 
 | nesquena__hermes-webui-330_interface | B | $0.0334 (attempt 3, 46 calls, 1.6.0) | The same 4 of 8 | Same as A |
 | nesquena__hermes-webui-330_interface | Best (1.4.0) | $0.38 | 3 of 8: `test_skip_env_unset_leaves_default_false`, `test_api_key_set_in_os_environ_after_apply`, `test_no_key_provided_does_not_set_environ` | It marked onboarding complete whenever chat was ready. The other two failed with `FileNotFoundError` for `settings.json`, likely from a new early return. The same underspecification applies |
 | pyinfra-dev__pyinfra-1679_interface | B | $0.03 | 2 of 13: `test_connecttimeout_sets_timeout_kwarg`, `test_proxyjump_propagates_connecttimeout` | `ConnectTimeout` was not passed through, so the timeout stayed `None` |
+| nesquena__hermes-webui-330_interface | Best (final) | $0.2496 | 3 of 8 (test names _to confirm_) | Same underspecification |
+| pyinfra-dev__pyinfra-1679_interface | Best (final) | $0.3653 | 2 of 13: `test_load_ssh_config_proxyjump`, `test_proxyjump_propagates_connecttimeout` | The main agent looped after its last edit until Harbor's timeout (bug 7) |
+| sigma67__ytmusicapi-909_interface | Best (final) | $0.363 counting failed calls, $0.217 on the receipts | All, same `ImportError` | It edited `continuations.py` and `mixins/playlists.py` but never added `PlaylistSortOrder`, like A and B |
 | pyinfra-dev__pyinfra-1679_interface | Best (1.4.0) | $0.17 | 1 of 13: `test_load_ssh_config_proxyjump` | "expected call not found": a mocked call got different arguments |
 | sigma67__ytmusicapi-909_interface | A | $0.23 | All: `ImportError` on `PlaylistSortOrder`, so no tests ran | The instruction specifies this class, and all three configurations skipped it |
 | sigma67__ytmusicapi-909_interface | B | $0.03 | All, same `ImportError` | Same |
@@ -58,7 +61,7 @@ From the verifier output. The A and B rows are the counted runs. Best's counted 
 
 ## 4. Prediction outcomes
 
-One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of the 2026-12-11 addendum. The name is used exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table. Only the Best reruns on the fixed plugin (`c340ddd`) count for the Best rows, as Kenan decided on 12 December. The 1.4.0 Best runs stay in this file as evidence. Rows that depend on Best stay `?` until the reruns finish.
+One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of the 2026-12-11 addendum. The name is used exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table. Only the Best reruns on the fixed plugin (`c340ddd`) count for the Best rows, as Kenan decided on 12 December. The 1.4.0 Best runs stay in this file as evidence. One row stays `?` until the generated results are in.
 
 | Prediction | Outcome (1/0) | Evidence | Why it did or did not happen |
 |---|---|---|---|
@@ -69,9 +72,9 @@ One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of t
 | At least one call goes to the paid OpenRouter listing (actual spend > $0) | 0 | `actual_cost_usd` is 0 in all 1,870 usage records and every receipt | Same reason |
 | B's reported cache hit rate is 0 across a whole run | 0 | B by run: 95.9%, 96.2%, 94.2%, 91.6%, 92.5% | NVIDIA reports cached tokens for Nemotron |
 | Best fails a held-out task that A passes | 1 | pyinfra: A passed ($0.1451). The counted Best run on `c340ddd` failed 2 of 13 tests after an agent loop and a timeout (bug 7) | Best started on B and stayed there: the strong-call budget held it on B while the session looped, as the prediction's reason expected (Best starts weak and steps up only on trouble) |
-| The subtask tool is never called in any Best run | ? | Best/fusesoc on 1.4.0 called `subtask` | _Pending_ the reruns |
+| The subtask tool is never called in any Best run | 0 | Counted run Best/ytmusicapi on `c340ddd` called `subtask` ($0.023 by its receipt). Best/fusesoc on 1.4.0 also called it | The agent did use the tool when a task had a separable part |
 | The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | 1 | Counted run Best/pyinfra on `c340ddd`: `strong-call-budget` fired 117 times while the session looped (bug 7). The 1.4.0 runs, which do not count, also show it (hermes 7 times, fusesoc 665) | The budget was used up early in a long session, and every later step-up was refused, as designed. Here that kept a looping session on B |
-| The switch estimates miss the reported input cost by more than 50% on average in Best | ? | _pending: RESULTS.md "Switch estimates against reported usage"_ | |
+| The switch estimates miss the reported input cost by more than 50% on average in Best | ? | _To fill from `scripts/build-results.ts` on the Mac (RESULTS.md, "Switch estimates against reported usage")_ | Needs the decision and usage records, which are on the Mac |
 
 
 Brier score: _run `node --experimental-strip-types scripts/brier.ts` once every outcome is 0 or 1, and paste the line it prints._
