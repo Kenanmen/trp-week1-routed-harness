@@ -20,7 +20,8 @@ export function parsePredictions(text: string): Map<string, number> {
 
 export function parseOutcomes(text: string): Map<string, 0 | 1> {
 	const out = new Map<string, 0 | 1>();
-	const start = text.indexOf("## Prediction outcomes");
+	// The heading may be numbered, e.g. "## 4. Prediction outcomes".
+	const start = text.search(/^##\s*(?:\d+\.\s*)?Prediction outcomes/m);
 	if (start < 0) return out;
 	for (const line of text.slice(start).split("\n")) {
 		const m = line.match(/^\|\s*([^|]+?)\s*\|\s*([01])\s*\|/);

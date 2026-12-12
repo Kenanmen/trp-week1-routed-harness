@@ -77,7 +77,9 @@ One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of t
 | The switch estimates miss the reported input cost by more than 50% on average in Best | 1 | `scripts/build-results.ts` over the counted Best runs: on the 27 calls that switched model, the estimate missed reported input cost by 108% on average. **Over all 406 Best calls it missed by 48%**, which would score 0. Kenan scored it on the switch calls, because the prediction names switch estimates (12 December) | The miss was an overestimate: the router priced the whole prefix as uncached on a switch ($0.162 estimated, $0.078 reported), but 16 of the 27 switch calls still read cache from an earlier visit to that model (RESULTS.md, drift explanation) |
 
 
-Brier score: _run `node --experimental-strip-types scripts/brier.ts` once every outcome is 0 or 1, and paste the line it prints._
+Brier score, from `node --experimental-strip-types scripts/brier.ts`: **0.3005 over 10 predictions** (0.25 = always answering 0.5). If the switch-estimate prediction were scored on all 406 calls instead (outcome 0), it would be 0.2905.
+
+So the predictions were worse calibrated than answering 0.5 every time. The biggest misses were confident calls in the wrong direction: the strong-call budget stopping a step-up (said 0.15, happened), the subtask tool never being called (said 0.7, it was called), and the OpenRouter fallback (said 0.6, impossible without an OpenRouter key).
 
 ## 5. Failures nobody predicted
 

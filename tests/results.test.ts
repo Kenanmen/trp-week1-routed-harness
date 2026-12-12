@@ -102,3 +102,9 @@ test("export-traces: each decision carries its reported usage and the task outco
 	assert.equal(out[1].task_outcome.passed, true);
 	assert.equal(out[1].estimate.switchUsd, 2);
 });
+
+test("brier: outcomes are found under a numbered heading", () => {
+	const o = parseOutcomes("# Failures\n## 4. Prediction outcomes\n| Prediction | Outcome (1/0) | Evidence |\n|---|---|---|\n| Cache zero | 0 | x |\n| Stall | 1 | y |\n");
+	assert.equal(o.get("Cache zero"), 0);
+	assert.equal(o.get("Stall"), 1);
+});
