@@ -139,7 +139,7 @@ test("bare 429 (NVIDIA: no delay, no quota id) waits the bare steps on the same 
 const PER_DAY_REAL = geminiBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "6837s");
 
 test("per-day 429 in Best: the wrapper can hand Pi a retryable error instead of Google's final one", async () => {
-	const { isRetryableAssistantError } = await import("../node_modules/@earendil-works/pi-ai/dist/utils/retry.js" as any);
+	const { isRetryableAssistantError } = await import("@earendil-works/pi-ai/utils/retry" as any);
 	// Google's own wording is final for Pi: this is why the hermes Best run ended.
 	assert.equal(isRetryableAssistantError({ stopReason: "error", errorMessage: `429 ${PER_DAY_REAL}` }), false);
 	const f = makeRetryingFetch(fakeFetch([[429, PER_DAY_REAL]], []), policy.rateLimitWait, () => {}, async () => {}, () => "Rate limit: per-day limit reached on google:gemini-3.5-flash-lite. The router will send the retry to tier B. (copperline)");

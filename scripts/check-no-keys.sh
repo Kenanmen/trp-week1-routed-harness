@@ -11,8 +11,11 @@
 #     OpenRouter "sk-or-", generic "sk-" keys, any *_API_KEY / *_TOKEN / *_SECRET name or
 #     x-goog-api-key / api_key / apiKey field with a long value, and Authorization: Bearer headers.
 # Only file:line is printed, never the matching text.
-# Usage: scripts/check-no-keys.sh [dir ...]   (default: runs traces)
+# Usage: scripts/check-no-keys.sh [--hashes] [dir ...]   (default: runs traces)
+#   --hashes also prints the sha256 of each pattern match, for adding a known-public string to the allowlist.
 set -euo pipefail
+show_hashes=0
+if [ "${1:-}" = "--hashes" ]; then show_hashes=1; shift; fi
 if [ "$#" -gt 0 ]; then dirs=("$@"); else dirs=(runs traces); fi
 existing=()
 for d in "${dirs[@]}"; do [ -e "$d" ] && existing+=("$d"); done
@@ -57,7 +60,26 @@ shapes+="|sk-[0-9A-Za-z_-]{32,}"
 shapes+="|[A-Za-z_]*(API_?KEYS?|TOKEN|SECRET)${q}[[:space:]]*[=:][[:space:]]*${q}[A-Za-z0-9._-]{16,}"
 shapes+="|(x-goog-api-key|api[_-]?key|apiKey)${q}[[:space:]]*[=:][[:space:]]*${q}[A-Za-z0-9._-]{16,}"
 shapes+="|[Bb]earer[[:space:]]+[A-Za-z0-9._-]{20,}"
-add_hits "$(grep -rInE "$shapes" "${existing[@]}" 2>/dev/null | cut -d: -f1,2 || true)"
+# Pattern hits can be allowlisted; literal key values from step 1 never are.
+#  - Placeholders are skipped: a match containing test, fake, dummy, example, sample, placeholder,
+#    redacted, xxxx or your_ / your- (e.g. "OPENAI_API_KEY=test-key-123...").
+#  - scripts/key-allowlist.txt lists sha256 hashes of matched strings that are known to be public,
+#    one per line, "#" for comments. The key text itself is never stored. Get the hashes with --hashes.
+allowfile="$(dirname "$0")/key-allowlist.txt"
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+nallowed=0
+while IFS= read -r m; do
+  [ -z "$m" ] && continue
+  loc="${m%%:*}"; rest="${m#*:}"; loc="${loc}:${rest%%:*}"; text="${rest#*:}"
+  if printf '%s' "$text" | grep -qiE 'test|fake|dummy|example|sample|placeholder|redacted|xxxx|your[_-]'; then
+    nallowed=$((nallowed + 1)); continue
+  fi
+  h="$(printf '%s' "$text" | sha)"
+  if [ -f "$allowfile" ] && grep -v '^#' "$allowfile" | grep -qx "$h"; then
+    nallowed=$((nallowed + 1)); continue
+  fi
+  if [ "$show_hashes" = 1 ]; then add_hits "${loc} sha256=${h}"; else add_hits "$loc"; fi
+done < <(grep -rInoE "$shapes" "${existing[@]}" 2>/dev/null || true)
 
 hits="$(printf '%s' "$hits" | sed '/^$/d' | sort -u)"
 if [ -n "$hits" ]; then
@@ -65,4 +87,4 @@ if [ -n "$hits" ]; then
   echo "$hits"
   exit 1
 fi
-echo "No API keys found in: ${existing[*]} (checked ${nvalues} key values from .env/environment, plus key patterns)"
+echo "No API keys found in: ${existing[*]} (checked ${nvalues} key values from .env/environment, plus key patterns; ${nallowed} allowlisted or placeholder matches skipped)"
