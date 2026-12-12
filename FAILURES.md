@@ -61,7 +61,7 @@ From the verifier output. Rows marked "Best (final)" are the counted runs on pol
 
 ## 4. Prediction outcomes
 
-One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of the 2026-12-11 addendum. The name is used exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table. Only the Best reruns on the fixed plugin (`c340ddd`) count for the Best rows, as Kenan decided on 12 December. The 1.4.0 Best runs stay in this file as evidence. One row stays `?` until the generated results are in.
+One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of the 2026-12-11 addendum. The name is used exactly as written there. Outcome is 1 if it happened in the held-out runs and 0 if not. `scripts/brier.ts` reads this table. Only the Best reruns on the fixed plugin (`c340ddd`) count for the Best rows, as Kenan decided on 12 December. The 1.4.0 Best runs stay in this file as evidence. Every row is now 0 or 1.
 
 | Prediction | Outcome (1/0) | Evidence | Why it did or did not happen |
 |---|---|---|---|
@@ -69,12 +69,12 @@ One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of t
 | Cache hit rate fell to zero overnight | 0 | Cache hit rate per run: B 91.6% to 96.2%, A pooled 87.4%. Only single early calls read 0 | Both providers report cached tokens, and Pi maps them correctly |
 | Sessions stall on rate-limit errors at the afternoon peak | 0 | Section 2: rows 3, 5, 6 and 7 | Scored strictly. Runs did stall on rate limits (Gemini per-minute and per-day, NVIDIA short-window), but at night, not at an afternoon peak. The mechanism the prediction named, a shared quota hit by parallel runs, did not occur, because runs went one at a time |
 | NVIDIA's free route rate-limits B and the router falls back to OpenRouter in at least one held-out run | 0 | NVIDIA did rate-limit B (bug 4), but no usage record uses an OpenRouter route | No OpenRouter key was set, so there was no route to fall back to |
-| At least one call goes to the paid OpenRouter listing (actual spend > $0) | 0 | `actual_cost_usd` is 0 in all 1,870 usage records and every receipt | Same reason |
+| At least one call goes to the paid OpenRouter listing (actual spend > $0) | 0 | `actual_cost_usd` is 0 in all 1,087 usage records of the counted runs (and in the broken and superseded runs too), and in every receipt | Same reason |
 | B's reported cache hit rate is 0 across a whole run | 0 | B by run: 95.9%, 96.2%, 94.2%, 91.6%, 92.5% | NVIDIA reports cached tokens for Nemotron |
 | Best fails a held-out task that A passes | 1 | pyinfra: A passed ($0.1451). The counted Best run on `c340ddd` failed 2 of 13 tests after an agent loop and a timeout (bug 7) | Best started on B and stayed there: the strong-call budget held it on B while the session looped, as the prediction's reason expected (Best starts weak and steps up only on trouble) |
 | The subtask tool is never called in any Best run | 0 | Counted run Best/ytmusicapi on `c340ddd` called `subtask` ($0.023 by its receipt). Best/fusesoc on 1.4.0 also called it | The agent did use the tool when a task had a separable part |
 | The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | 1 | Counted run Best/pyinfra on `c340ddd`: `strong-call-budget` fired 117 times while the session looped (bug 7). The 1.4.0 runs, which do not count, also show it (hermes 7 times, fusesoc 665) | The budget was used up early in a long session, and every later step-up was refused, as designed. Here that kept a looping session on B |
-| The switch estimates miss the reported input cost by more than 50% on average in Best | ? | _To fill from `scripts/build-results.ts` on the Mac (RESULTS.md, "Switch estimates against reported usage")_ | Needs the decision and usage records, which are on the Mac |
+| The switch estimates miss the reported input cost by more than 50% on average in Best | 1 | `scripts/build-results.ts` over the counted Best runs: on the 27 calls that switched model, the estimate missed reported input cost by 108% on average. **Over all 406 Best calls it missed by 48%**, which would score 0. Kenan scored it on the switch calls, because the prediction names switch estimates (12 December) | Likely cause, not yet checked in the traces: a switch call lands on a cold cache on the new provider, so its real input cost depends on caching the estimate could not see |
 
 
 Brier score: _run `node --experimental-strip-types scripts/brier.ts` once every outcome is 0 or 1, and paste the line it prints._

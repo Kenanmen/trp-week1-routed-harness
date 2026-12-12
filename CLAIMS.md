@@ -31,7 +31,7 @@ DRAFT, 12 December, ~11:15 UTC. All rows use the counted runs. Best ran on polic
 | Some tasks need only the cheap model: fusesoc passed on B for $0.015, against $0.22 on A | Medium (one task, one run each) | RESULTS.md, Per task |
 | Routing did not save money on these 5 tasks: Best cost $1.349 in total against A's $1.340, and $0.674 per passed task against A's $0.447 | Medium. The totals are measured, but one run per task, and Best's total includes $0.37 of tokens on calls that failed | RESULTS.md, Summary and Best against A |
 | Best passed 2 of 5 against A's 3 of 5 | Low. One task, within run-to-run noise. The task Best lost (pyinfra) was lost to an agent loop, not to the cheap model's code | RESULTS.md, Where Best did worse than A; FAILURES.md bug 7 |
-| _How well the switch estimates matched reported usage_ | _to fill from the generated RESULTS.md_ | _RESULTS.md, Switch estimates_ |
+| The switch estimates are rough: on the 27 calls that switched model they missed reported input cost by 108% on average, and over all 406 Best calls by 48% | Medium (measured, one run per task) | RESULTS.md, Switch estimates; FAILURES.md section 4 |
 | Each of the 6 runs broken on the first night was broken by the plugin (rate-limit handling, a Gemini format rule, or a sub-task with no stop rule), not by the model | High | FAILURES.md, sections 1 and 2 |
 
 ## Weakest claim
