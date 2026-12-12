@@ -63,6 +63,7 @@ If the conversation grows past 90% of B's 262K-token window, the work moves to A
 ## 9. Provider errors [`error-413`, `error-keys-exhausted`]
 - **Per-minute 429:** wait the delay the provider asks for (Google's `retryDelay`, plus 1 second) and resend the same request to the same model and key. At most 3 waits of at most 90 seconds (`errors.rate_limit_wait`). This applies in A, B and Best, so pinned runs never change model. Per-minute and per-day are told apart by Google's `quotaId`, not by the delay.
 - **Bare 429 (no delay, no quota id, as NVIDIA sends):** treated as a short-window limit. Wait 20, 40, 60, 90, then 120 seconds, resending the same request to the same model each time (`bare_429_wait_seconds`). A 429 that says per-day is not waited on.
+- **Per-day 429:** the route rests for an hour. In Best the task carries on on the other tier, if it has a free route and no floor requires this one. Pinned runs (A or B) stop.
 - **Other 429s (per-day, or waits used up):** wait (Retry-After, or 5, 15 then 45 seconds; one hour for a per-day Gemini limit) and use the next key of the same route. If every key is cooling down, use the tier's next route (see rule 1). If every route is out, use the other tier, unless a floor forbids it.
 - **503 (overloaded):** retry on the same key. After 2 in a row, use the next key.
 - **413 (request too large):** switch to the other tier, because retrying will not help.

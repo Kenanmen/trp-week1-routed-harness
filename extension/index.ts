@@ -43,6 +43,7 @@ export default function (pi: ExtensionAPI) {
 	let pendingRouteKey: string | null = null;
 	let pendingKey: string | null = null;
 	const startedAt = Date.now();
+	let skipNextStatus = false;
 	let stopSignalled = false;
 	let finalWritten = false;
 
@@ -106,8 +107,17 @@ export default function (pi: ExtensionAPI) {
 			else {
 				const why = e.kind === "day" ? "per-day limit" : e.bare ? `all ${e.maxWaits} waits used` : "delay too long or waits used up";
 				router?.event("http-429-pass", `${label} on ${host}${ids}: not waiting (${why})`);
-				if (e.kind === "day" && pendingRouteKey) router?.onDailyLimit(pendingRouteKey);
+				if (e.kind === "day" && pendingRouteKey) {
+					router?.onDailyLimit(pendingRouteKey);
+					skipNextStatus = true; // the same 429 also reaches after_provider_response; counted once here
+				}
 			}
+		}, undefined, (info) => {
+			if (!router || !pendingRouteKey) return null;
+			const to = router.canMoveOffDailyLimit(pendingRouteKey);
+			if (!to) return null;
+			router.event("http-429-daily-move", `per-day limit on ${pendingRouteKey} (${info.quotaIds.join(", ") || "no quota id"}); passing Pi a retryable error so the retry goes to ${to}`);
+			return `Rate limit: per-day limit reached on ${pendingRouteKey} (${info.quotaIds.join(", ") || "no quota id"}). The router will send the retry to tier ${to}. (copperline)`;
 		});
 		(wrapped as any).__copperline = true;
 		globalThis.fetch = wrapped;
@@ -134,6 +144,7 @@ export default function (pi: ExtensionAPI) {
 				r.event("direct-request", `out-of-loop request (e.g. compaction summary) sent to ${provider}/${id} to reuse its cache`);
 				return { model: ctx.modelRegistry.find(provider, id)!, thinkingLevel: "low" };
 			}
+			skipNextStatus = false;
 			const reason: RequestReason = level === "subtask" && r.mem.callIndex === 0 ? "subtask" : (request.reason as RequestReason);
 			const res = r.route(request.messages as any, reason, request.failed?.message.errorMessage);
 			// A sub-task ends itself when it stops making progress or hits its caps: it tells the parent
@@ -192,6 +203,10 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("after_provider_response", (event, ctx) => {
 		if (!router || !pendingRouteKey) return;
+		if (skipNextStatus) {
+			skipNextStatus = false;
+			return;
+		}
 		const ra = (event.headers as Record<string, string | undefined>)?.["retry-after"];
 		router.onProviderStatus(pendingRouteKey, event.status, ra);
 	});

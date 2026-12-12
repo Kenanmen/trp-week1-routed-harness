@@ -100,6 +100,12 @@ export function makeRetryingFetch(
 	policy: WaitPolicy,
 	onEvent: (e: WaitEvent) => void = () => {},
 	sleepMs: (ms: number, signal?: AbortSignal | null) => Promise<void> = sleep,
+	/**
+	 * Called on a per-day 429 that is passed on. Return a message to replace the provider's error
+	 * with a plain rate-limit error that Pi retries (the router then routes the retry elsewhere), or
+	 * null to pass the provider's error through unchanged (Pi stops, as in pinned runs).
+	 */
+	replaceDaily: (info: RateLimitInfo) => string | null = () => null,
 ): typeof fetch {
 	return (async (input: any, init?: any) => {
 		// A streamed request body cannot be sent twice; leave those alone.
@@ -128,6 +134,15 @@ export function makeRetryingFetch(
 			}
 			if (waitSeconds === null) {
 				onEvent({ kind: info.kind, action: "pass-through", attempt, quotaIds: info.quotaIds, url, bare, maxWaits });
+				const replacement = info.kind === "day" ? replaceDaily(info) : null;
+				if (replacement !== null) {
+					// Pi stops on Google's "quota exceeded ... billing" wording; this wording is retried.
+					const body = JSON.stringify({ error: { code: 429, status: "RATE_LIMITED", message: replacement } });
+					const headers = new Headers(res.headers);
+					headers.delete("content-length");
+					headers.set("content-type", "application/json");
+					return new Response(body, { status: 429, statusText: res.statusText, headers });
+				}
 				return res;
 			}
 			onEvent({ kind: info.kind, action: "wait", waitSeconds, attempt: attempt + 1, quotaIds: info.quotaIds, url, bare, maxWaits });

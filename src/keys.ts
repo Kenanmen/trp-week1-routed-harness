@@ -78,10 +78,13 @@ export class KeyPool {
 		if (status === 429) {
 			const wait = retryAfterSeconds ?? this.backoff[Math.min(s.strikes429, this.backoff.length - 1)];
 			s.strikes429++;
-			s.cooldownUntil = now + wait * 1000;
+			// Never shorten a longer cooldown already set (e.g. an hour for a per-day limit).
+			const until = Math.max(s.cooldownUntil, now + wait * 1000);
+			s.cooldownUntil = until;
 			const from = this.label();
 			this.active = (this.active + 1) % this.keys.length;
-			return `429 on ${from}: cooling down ${wait}s, next key ${this.label()}`;
+			const secs = Math.round((until - now) / 1000);
+			return `429 on ${from}: cooling down ${secs}s${secs !== wait ? ` (kept the longer cooldown; this 429 alone would be ${wait}s)` : ""}, next key ${this.label()}`;
 		}
 		if (status === 503) {
 			s.consecutive503++;

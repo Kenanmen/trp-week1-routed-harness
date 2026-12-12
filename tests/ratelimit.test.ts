@@ -135,3 +135,49 @@ test("bare 429 (NVIDIA: no delay, no quota id) waits the bare steps on the same 
 	const h = makeRetryingFetch(fakeFetch([[429, "daily request limit reached"]], []), policy.rateLimitWait, () => {}, async () => { throw new Error("should not wait"); });
 	assert.equal((await h(url, { method: "POST", body: "{}" })).status, 429);
 });
+
+const PER_DAY_REAL = geminiBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "6837s");
+
+test("per-day 429 in Best: the wrapper can hand Pi a retryable error instead of Google's final one", async () => {
+	const { isRetryableAssistantError } = await import("../node_modules/@earendil-works/pi-ai/dist/utils/retry.js" as any);
+	// Google's own wording is final for Pi: this is why the hermes Best run ended.
+	assert.equal(isRetryableAssistantError({ stopReason: "error", errorMessage: `429 ${PER_DAY_REAL}` }), false);
+	const f = makeRetryingFetch(fakeFetch([[429, PER_DAY_REAL]], []), policy.rateLimitWait, () => {}, async () => {}, () => "Rate limit: per-day limit reached on google:gemini-3.5-flash-lite. The router will send the retry to tier B. (copperline)");
+	const res = await f("https://generativelanguage.googleapis.com/x", { method: "POST", body: "{}" });
+	assert.equal(res.status, 429);
+	const text = await res.text();
+	assert.doesNotMatch(text, /quota exceeded|billing/i);
+	assert.equal(isRetryableAssistantError({ stopReason: "error", errorMessage: `429 ${text}` }), true);
+	// Without a replacement (pinned runs), Google's body passes through unchanged.
+	const g = makeRetryingFetch(fakeFetch([[429, PER_DAY_REAL]], []), policy.rateLimitWait, () => {}, async () => {});
+	assert.equal(await (await g("https://x", { method: "POST", body: "{}" })).text(), PER_DAY_REAL);
+});
+
+test("per-day cooldown (3600 s) is not shortened by the 15 s cooldown of the same 429", async () => {
+	const { KeyPool } = await import("../src/keys.ts");
+	const pool = KeyPool.fromEnv("google", [5, 15, 45], { GEMINI_API_KEY: "g" });
+	pool.onStatus(429, 0, 3600);
+	pool.onStatus(429, 0);
+	assert.ok(pool.secondsUntilFree(0) >= 3600);
+	assert.equal(pool.pick(1_000_000), null); // still cooling at ~17 minutes
+});
+
+test("after A's daily limit: Best moves to B and stays off A; pinned A does not move", () => {
+	const env = { GEMINI_API_KEY: "g", NVIDIA_API_KEY: "nv" };
+	const best = new Router(policy, new RulesEngine(), { session: "best", traceDir: tmp(), env });
+	best.onDailyLimit("google:gemini-3.5-flash-lite", 0);
+	assert.equal(best.canMoveOffDailyLimit("google:gemini-3.5-flash-lite", 1_000), "B");
+	// Repeated failing commands would step up to A, but A is cooling down: B is used instead.
+	const fail = (i: number) => [
+		{ role: "assistant", content: [{ type: "toolCall", id: `c${i}`, name: "bash", arguments: { command: "make test" } }] },
+		{ role: "toolResult", toolCallId: `c${i}`, toolName: "bash", content: [{ type: "text", text: "exit code 1" }], isError: true },
+	];
+	const msgs: any[] = [{ role: "user", content: "fix it" }, ...fail(1), ...fail(2), ...fail(3)];
+	const d = best.route(msgs, "continuation", undefined, 2_000);
+	assert.equal(d.tier, "B");
+	assert.equal(d.rule, "error-keys-exhausted");
+	const pinned = new Router(policy, new RulesEngine(), { session: "pinA", traceDir: tmp(), pinTier: "A", env });
+	pinned.onDailyLimit("google:gemini-3.5-flash-lite", 0);
+	assert.equal(pinned.canMoveOffDailyLimit("google:gemini-3.5-flash-lite", 1_000), null);
+	assert.equal(pinned.route(msgs, "retry", "429", 2_000).tier, "A");
+});

@@ -51,6 +51,8 @@ export class Router {
 	private lastEffort: Effort | null = null;
 	/** Features of the latest routed call (the sub-task stop check reads them). */
 	lastFeatures: SessionFeatures | null = null;
+	/** Per-day cooldowns for routes whose key Pi manages (no pool here). */
+	private unmanagedCooldown: Record<string, number> = {};
 	private pending: { rec: DecisionRecord; startedAt: number; route: Route } | null = null;
 
 	constructor(policy: Policy, engine: DecisionEngine, opts: RouterOptions) {
@@ -80,7 +82,11 @@ export class Router {
 		for (const route of this.policy.models[tier].routes) {
 			if (route.paid && !this.policy.allowPaidRoutes) continue;
 			// Providers this plugin has no key settings for (e.g. a local test endpoint): Pi manages the key.
-			if (!PROVIDER_ENV[route.provider]) return { route, slot: 0, key: "", label: `${route.provider}#pi` };
+			if (!PROVIDER_ENV[route.provider]) {
+				// Pi manages this provider's key; we can still remember a per-day limit on the route.
+				if ((this.unmanagedCooldown[routeKey(route)] ?? 0) > now) continue;
+				return { route, slot: 0, key: "", label: `${route.provider}#pi` };
+			}
 			const pool = this.pools[routeKey(route)];
 			const p = pool?.pick(now);
 			if (p) return { route, slot: p.slot, key: p.key, label: pool.label(p.slot) };
@@ -109,6 +115,20 @@ export class Router {
 			routingOff: this.routingOff,
 			currentKeysExhausted: currentRoute === null,
 		});
+		// The engine or a rule may ask for a tier whose every route is cooling down (e.g. A after its
+		// daily limit). Unless a floor requires that tier, use the other one while it recovers.
+		if (!this.pinTier && !this.routingOff && d.floorTier !== d.tier) {
+			const other: Tier = d.tier === "A" ? "B" : "A";
+			if (!this.pickRoute(d.tier, now) && this.pickRoute(other, now)) {
+				d = {
+					...d,
+					tier: other,
+					rule: "error-keys-exhausted",
+					ruleText: `Wanted ${d.tier} (${d.rule}), but every route of ${d.tier} is rate-limited or has no key; using ${other} until one recovers.`,
+					switched: this.mem.lastTier !== null && other !== this.mem.lastTier,
+				};
+			}
+		}
 		if (this.pinTier && !this.routingOff) {
 			d = { ...d, tier: this.pinTier, rule: "pinned", ruleText: `This run is pinned to ${this.pinTier} (configuration ${this.pinTier}).`, switched: false };
 		}
@@ -228,10 +248,27 @@ export class Router {
 		if (note) this.event(`http-${status}`, note);
 	}
 
+	/**
+	 * After a per-day 429 on `routeKey`: can this run move on? Not when pinned (A or B) or with routing
+	 * off; otherwise only if the other tier has a route with a key free now.
+	 */
+	canMoveOffDailyLimit(routeKey: string, now = Date.now()): Tier | null {
+		if (this.pinTier || this.routingOff) return null;
+		const tier = (["A", "B"] as Tier[]).find((t) => this.policy.models[t].routes.some((r) => `${r.provider}:${r.id}` === routeKey));
+		if (!tier) return null;
+		if (this.pickRoute(tier, now)) return null; // another route of the same tier is still free: Pi's retry will use it
+		const other: Tier = tier === "A" ? "B" : "A";
+		return this.pickRoute(other, now) ? other : null;
+	}
+
 	/** A per-day limit will not clear soon: cool this route's current key for an hour. */
 	onDailyLimit(routeKey: string, now = Date.now()): void {
 		const pool = this.pools[routeKey];
-		if (!pool) return;
+		if (!pool || !PROVIDER_ENV[routeKey.split(":")[0]]) {
+			this.unmanagedCooldown[routeKey] = now + 3600 * 1000;
+			this.event("http-429-daily", `per-day limit on ${routeKey} (key managed by Pi): route cooling down 3600s`);
+			return;
+		}
 		const note = pool.onStatus(429, now, 3600);
 		if (note) this.event("http-429-daily", note);
 	}
