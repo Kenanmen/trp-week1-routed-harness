@@ -77,9 +77,48 @@ One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of t
 | The switch estimates miss the reported input cost by more than 50% on average in Best | 1 | `scripts/build-results.ts` over the counted Best runs: on the 27 calls that switched model, the estimate missed reported input cost by 108% on average. **Over all 406 Best calls it missed by 48%**, which would score 0. Kenan scored it on the switch calls, because the prediction names switch estimates (12 December) | The miss was an overestimate: the router priced the whole prefix as uncached on a switch ($0.162 estimated, $0.078 reported), but 16 of the 27 switch calls still read cache from an earlier visit to that model (RESULTS.md, drift explanation) |
 
 
-Brier score, from `node --experimental-strip-types scripts/brier.ts`: **0.3005 over 10 predictions** (0.25 = always answering 0.5). If the switch-estimate prediction were scored on all 406 calls instead (outcome 0), it would be 0.2905.
+Brier score, from `node --experimental-strip-types scripts/brier.ts`: **0.3005 over 10 predictions**. No probability or outcome was changed after the runs. The probabilities are as committed in PREDICTIONS.md (interim rows on 9 December, addendum on 11 December before any outcome was known).
 
-So the predictions were worse calibrated than answering 0.5 every time. The biggest misses were confident calls in the wrong direction: the strong-call budget stopping a step-up (said 0.15, happened), the subtask tool never being called (said 0.7, it was called), and the OpenRouter fallback (said 0.6, impossible without an OpenRouter key).
+### 4a. Against the 0.5 baseline
+
+Answering 0.5 to every question scores 0.25. **Our 0.3005 is worse than that baseline**, so as a set these predictions carried no useful information. Two things are hidden inside the average:
+
+| Group | Predictions | Brier | Against 0.25 |
+|---|---|---|---|
+| Interim rows (9 December) | 3 | 0.1425 | Better |
+| Addendum rows (11 December) | 7 | 0.3682 | Worse |
+| All | 10 | 0.3005 | Worse |
+
+- **Too high on average.** The mean probability was 0.40, but 3 of the 10 events happened (0.30).
+- **The ranking was poor.** The three events that happened got 0.40, 0.15 and 0.45 (mean 0.33). The seven that did not got a mean of 0.43. A useful forecaster puts more probability on what happens than on what does not; we did the reverse.
+- **The scoring choice does not change the verdict.** Kenan scored the switch-estimate row on the 27 switch calls (outcome 1), as its wording names switch estimates. Scored over all 406 calls (outcome 0) the total would be 0.2905, still worse than 0.25.
+
+### 4b. Each prediction, worst first
+
+"Overconfident" means too much probability on something that did not happen; "underconfident" means too little on something that did.
+
+| Prediction | Said | Happened | Error² | Direction | Why the forecast missed |
+|---|---|---|---|---|---|
+| Strong-call budget or $1 ceiling stops a step-up | 0.15 | 1 | 0.7225 | Underconfident | We reasoned from the $1 ceiling, which was indeed never reached in a counted run. We treated 40 strong calls as needing a rare, long, struggling task. Long tasks were not rare: Best/pyinfra made 186 calls and A/hermes 70. Once a session passes 40 strong calls, every later step-up is refused, so one long Best run was enough (`strong-call-budget` fired 117 times on pyinfra). |
+| Subtask tool never called in any Best run | 0.70 | 0 | 0.4900 | Overconfident | We judged whether tasks *need* delegation, not whether the model would *use* a tool it is offered. The tool is offered in every Best session, and the model called it in 2 of the 5 counted runs (pyinfra, ytmusicapi). "Never, across 5 sessions" is a strong claim: even a 25% chance per session gives only 0.24 for "never". |
+| NVIDIA rate-limits B and the router falls back to OpenRouter | 0.60 | 0 | 0.3600 | Overconfident | The first half happened often (229 bare-429 waits in B and Best). The second half could not happen: no OpenRouter key was set for the runs, so there was no route to fall back to. We priced the likely cause and not the whole chain, and we did not fold a setup fact into the number. |
+| Best fails a held-out task that A passes | 0.40 | 1 | 0.3600 | Underconfident | The reason was right (Best starts on the weaker model), but the number was too low. Best starts on a model that later solved 1 task in 5 against A's 3, so losing at least one of A's 3 was more likely than not. The actual loss (pyinfra) came from an agent loop, a mechanism we had not considered. |
+| Sessions stall on rate-limit errors at the afternoon peak | 0.55 | 0 | 0.3025 | Overconfident | The prediction itself said it drops to about 0.2 if Harbor runs tasks one at a time. They did run one at a time, but the number was committed before that was confirmed and never lowered. Stalls on rate limits did happen, at night and for other reasons (bugs 2, 4 and 5), and are scored strictly as 0. |
+| B's reported cache hit rate is 0 for a whole run | 0.55 | 0 | 0.3025 | Overconfident | This was a coin flip on a fact we did not know: whether NVIDIA reports cached tokens. It does (B pooled 94.7%). The first B run's log could have settled it at no quota cost, before committing a number. |
+| Switch estimates miss by more than 50% on average | 0.45 | 1 | 0.3025 | Slightly underconfident | Near 0.5, so little was lost. The miss went the other way from what we feared: switches were **over**estimated (the router priced the whole prefix as cold, but 16 of 27 switch calls still read cache from an earlier visit to that model). |
+| Cache hit rate fell to zero overnight | 0.35 | 0 | 0.1225 | Mildly overconfident | Both providers report cached tokens and Pi maps them correctly. The risk was real at the interim, when nothing had been checked. |
+| At least one paid OpenRouter call | 0.20 | 0 | 0.0400 | About right | Needed NVIDIA and the OpenRouter free listing to run out together. With no OpenRouter key, it could not happen at all. |
+| Routing was off, but the cheap model still ran | 0.05 | 0 | 0.0025 | Well calibrated | The off switch was never engaged in a Harbor run, as the reason said. |
+
+The interim rows did better than the addendum rows because they were low-probability statements about rare failures. The addendum rows were mostly close to 0.5 on facts we could have checked, or confident on claims of the form "never" or "at least once" across many sessions, where small per-session rates add up.
+
+### 4c. What we would predict differently next time
+
+1. **Fold known setup facts into the number before committing.** Which keys exist and whether runs are parallel were known, or knowable, when the addendum was written. With no OpenRouter key, the fallback and paid-call rows should have been near 0.02. With runs one at a time, the afternoon-stall row should have been the 0.2 its own reason gave.
+2. **Settle checkable facts from logs, not by guessing near 0.5.** NVIDIA's cache reporting was visible in the first B run's usage records at no quota cost. A 0.55 on a fact one log line can settle is a guess, not a forecast.
+3. **Convert per-session rates into "never" and "at least once" claims.** For an event across 5 sessions, estimate the per-session chance q first, then use 1 − (1 − q)^5 for "at least once" and (1 − q)^5 for "never". With q = 0.25 for a sub-task call, "never" is 0.24, not 0.70. With q = 0.3 for a 40-strong-call session, "at least once" is 0.83, not 0.15.
+4. **Anchor on the baselines' gap.** Once A and B results exist, "Best fails where A passes" should start from how many of A's passes B also gets. Here B shared 1 of A's 3.
+5. **Hindsight numbers, for illustration only (not scored):** budget stops a step-up 0.6; sub-task never called 0.25; OpenRouter fallback 0.02; paid call 0.02; B zero cache 0.1; Best fails where A passes 0.6. These are written after seeing the results and are not part of the score.
 
 ## 5. Failures nobody predicted
 
