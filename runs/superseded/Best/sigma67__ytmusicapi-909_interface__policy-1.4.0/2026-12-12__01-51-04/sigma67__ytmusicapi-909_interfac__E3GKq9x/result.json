@@ -1,0 +1,131 @@
+{
+    "id": "cef34c66-1917-49e3-ac3c-7eb016efb9f9",
+    "task_name": "swe-rebench/sigma67__ytmusicapi-909_interface",
+    "trial_name": "sigma67__ytmusicapi-909_interfac__E3GKq9x",
+    "trial_uri": "file:///Users/Kenan/untitled%20folder/trp-week1-routed-harness/runs/Best/sigma67__ytmusicapi-909_interface/2026-12-12__01-51-04/sigma67__ytmusicapi-909_interfac__E3GKq9x",
+    "task_id": {
+        "org": "swe-rebench",
+        "name": "sigma67__ytmusicapi-909_interface",
+        "ref": "latest"
+    },
+    "source": null,
+    "task_checksum": "30375d64af3679e013b1a8aa5e2862d695bb9db11168fa223ba85e745ee5c5ae",
+    "config": {
+        "task": {
+            "path": null,
+            "git_url": null,
+            "git_commit_id": null,
+            "name": "swe-rebench/sigma67__ytmusicapi-909_interface",
+            "ref": "latest",
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "sigma67__ytmusicapi-909_interfac__E3GKq9x",
+        "trials_dir": "runs/Best/sigma67__ytmusicapi-909_interface/2026-12-12__01-51-04",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "harbor_adapter.copperline_pi:CopperlinePi",
+            "import_path": null,
+            "model_name": "gemini/gemini-3.5-flash-lite",
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {},
+            "env": {
+                "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+                "COPPERLINE_AUTOSELECT": "1",
+                "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+                "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+                "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+                "GEMINI_API_KEY": "AQ.A****3zA",
+                "NVIDIA_API_KEY": "nvap****-cV",
+                "OPENROUTER_API_KEY": "****",
+                "COPPERLINE_ENGINE": "rules"
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "c4915469-60cd-4f0c-a121-f425e6491117",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "pi",
+        "version": "1.8.0",
+        "model_info": {
+            "name": "gemini-3.5-flash-lite",
+            "provider": "google"
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": 3725275,
+        "n_cache_tokens": 2916433,
+        "n_output_tokens": 29633,
+        "cost_usd": 0.34134271,
+        "model_usage": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 0.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-11T22:51:08.086650Z",
+    "finished_at": "2026-12-11T23:10:11.179121Z",
+    "environment_setup": {
+        "started_at": "2026-12-11T22:51:08.139639Z",
+        "finished_at": "2026-12-11T22:52:05.483599Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-11T22:52:05.483750Z",
+        "finished_at": "2026-12-11T22:53:56.754017Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-11T22:53:56.754539Z",
+        "finished_at": "2026-12-11T23:10:03.740493Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-11T23:10:04.650765Z",
+        "finished_at": "2026-12-11T23:10:06.440318Z"
+    },
+    "step_results": null
+}

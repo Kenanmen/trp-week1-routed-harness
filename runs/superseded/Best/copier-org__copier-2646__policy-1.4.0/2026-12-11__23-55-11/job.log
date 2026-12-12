@@ -1,0 +1,65 @@
+Skipping image OS validation for hb__a0bce4e5daa5e2f1d248171de03d56a0: docker inspect returned 1
+Running command: set -euo pipefail; curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.2/install.sh | env -u NODE_VERSION bash && export NVM_DIR="$HOME/.nvm" && \. "$NVM_DIR/nvm.sh" || true && command -v nvm &>/dev/null || { echo 'Error: NVM failed to load' >&2; exit 1; } && nvm install 22 && nvm alias default 22 && npm -v && npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0 && pi --version
+Command outputs captured
+Running command: mkdir -p /tmp/copperline-router
+Command outputs captured
+Running command: . ~/.nvm/nvm.sh; cd /tmp/copperline-router && npm install --omit=dev --ignore-scripts --no-audit --no-fund && for d in ~/.pi/agent /tmp/harbor-pi-agent; do mkdir -p $d/extensions && ln -sfn /tmp/copperline-router $d/extensions/copperline; done
+Command outputs captured
+Running command: . ~/.nvm/nvm.sh; pi --print --mode json --session-dir /logs/agent/pi/sessions --provider google --model gemini-3.5-flash-lite '/tmp/copier._vcs.clone... directories er not being deleted after failed update
+### Describe the problem
+
+/tmp/copier._vcs.clone... directories er not being deleted after failed update.
+We run batch updates of almost 200 subprojects in CI piplines. If it fails a number of times the disk runs full.
+To do the cleanup outside of copier requires locks because of parallel processes and unknown directory names.
+
+
+### Template
+
+Any template
+
+### To Reproduce
+
+run `copier update` in a subproject, kill it before it finishes.
+
+
+
+### Logs
+
+```console
+
+```
+
+### Expected behavior
+
+tmp directories are always deleted (optionally left for investigation if an option is provided).
+
+### Screenshots/screencasts/logs
+
+_No response_
+
+### Operating system
+
+Linux
+
+### Operating system distribution and version
+
+Fedora, CentOS, RHEL
+
+### Copier version
+
+9.14.3
+
+### Python version
+
+3.12.x,  3.13.11
+
+### Installation method
+
+pip+pypi
+
+### Additional context
+
+uv installed also fails
+' 2>&1 </dev/null | grep -v '"type":"message_update"' | stdbuf -oL tee /logs/agent/pi.txt
+Command outputs captured
+Collecting main service artifacts

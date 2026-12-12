@@ -1,0 +1,47 @@
+{
+  "type": "receipt",
+  "session": "01a267b3-e2ae-74ea-8d14-f5c55767d9ab",
+  "policy_version": "1.5.0",
+  "engine": "rules-v1",
+  "calls": 49,
+  "switches": 0,
+  "model_mix": {
+    "gemini-3.5-flash-lite": 49
+  },
+  "tokens": {
+    "input_uncached": 320786,
+    "cache_read": 2401929,
+    "cache_write": 0,
+    "output": 25559
+  },
+  "cache_hit_rate": 0.8821815724378056,
+  "reference_cost_usd": {
+    "uncached_input": 0.09623579999999997,
+    "cached_input": 0.07205787,
+    "output": 0.06389749999999998,
+    "total": 0.23219116999999995
+  },
+  "actual_cost_usd": 0,
+  "paid_route_calls": 0,
+  "estimated_cost_pinned_to_A_usd": 0.23219117000000003,
+  "estimated_cost_pinned_to_A_range_usd": {
+    "perfect_cache": 0.17710954999999998,
+    "no_cache": 0.8807119999999999
+  },
+  "estimated_cost_pinned_to_A_basis": {
+    "cache_hit_share": 0.9217148547450339,
+    "cache_source": "A's own calls in this trace (48)",
+    "output_scale": 1,
+    "output_source": "output counts as recorded (fewer than 3 calls on A or on B)"
+  },
+  "estimated_cost_pinned_to_A_note": "ESTIMATE: this run's prompts priced at A's rates, using A's measured cache-hit share and output length where the trace has them. A pinned run takes a different path (more or fewer calls), which no estimate from this trace can see. Not a measured run.",
+  "median_latency_ms": 2235,
+  "subtasks": {
+    "count": 0,
+    "calls": 0,
+    "strong_calls": 0,
+    "reference_cost_usd": 0,
+    "actual_cost_usd": 0,
+    "stopped": 0
+  }
+}

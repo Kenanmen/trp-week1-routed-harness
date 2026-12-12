@@ -1,0 +1,39 @@
+{
+    "id": "c4915469-60cd-4f0c-a121-f425e6491117",
+    "started_at": "2026-12-12T01:51:07.687999",
+    "updated_at": "2026-12-12T02:10:11.196584",
+    "finished_at": "2026-12-12T02:10:11.196584",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "pi__gemini-3.5-flash-lite__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "sigma67__ytmusicapi-909_interfac__E3GKq9x"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 3725275,
+        "n_cache_tokens": 2916433,
+        "n_output_tokens": 29633,
+        "cost_usd": 0.34134271
+    }
+}

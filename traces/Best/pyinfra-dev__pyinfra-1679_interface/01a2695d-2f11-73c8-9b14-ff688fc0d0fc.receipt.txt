@@ -1,0 +1,8 @@
+Routing receipt (policy 1.6.0, engine rules-v1)
+  Calls: 168, switches: 7, model mix: nvidia/nemotron-3.5-lightning-30b-a3b x137, gemini-3.5-flash-lite x31
+  Cache hit rate: 95.5%
+  Reference cost: $0.2689 (uncached in $0.0771, cached in $0.1148, out $0.0770). Actually paid: $0.0000 (free routes only).
+  Staying pinned to A would have cost about $1.1077 (estimate; $0.7188 with a perfect cache, $3.3728 with none).
+  Sub-tasks: 1 (0 stopped by the router), 18 calls, 9 on A, reference cost $0.0279 (not included above; counted against this task's ceiling and budget).
+    Basis: cache share 85% from A's own calls in this trace (31); output x3.12 from A/B mean output in this trace (31 A calls, 137 B calls). A pinned run can take a different number of calls.
+  (written during the run; the run had not finished when this was saved)

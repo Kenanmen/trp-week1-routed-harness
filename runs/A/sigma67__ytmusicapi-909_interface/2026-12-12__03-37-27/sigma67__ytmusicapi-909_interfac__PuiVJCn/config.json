@@ -1,0 +1,24 @@
+{
+    "task": {
+        "name": "swe-rebench/sigma67__ytmusicapi-909_interface",
+        "ref": "latest"
+    },
+    "trial_name": "sigma67__ytmusicapi-909_interfac__PuiVJCn",
+    "trials_dir": "runs/A/sigma67__ytmusicapi-909_interface/2026-12-12__03-37-27",
+    "agent": {
+        "name": "harbor_adapter.copperline_pi:CopperlinePi",
+        "model_name": "gemini/gemini-3.5-flash-lite",
+        "env": {
+            "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+            "COPPERLINE_AUTOSELECT": "1",
+            "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+            "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+            "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+            "GEMINI_API_KEY": "AQ.A****3zA",
+            "NVIDIA_API_KEY": "nvap****-cV",
+            "OPENROUTER_API_KEY": "****",
+            "COPPERLINE_PIN": "A"
+        }
+    },
+    "job_id": "9eec629f-2ef8-4a40-a5ce-6759b99948a0"
+}

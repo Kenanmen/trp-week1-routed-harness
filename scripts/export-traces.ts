@@ -12,6 +12,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CONFIGS, heldoutIds, walk } from "./build-results.ts";
+import { pathToFileURL } from "node:url";
 
 export function joinRecords(lines: string[], outcome: { task_id: string; config: string; reward: number | null; passed: boolean | null; trial: string }): string[] {
 	const recs = lines.filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
@@ -61,4 +62,4 @@ function main(): void {
 	if (!existsSync(outDir)) process.exitCode = 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

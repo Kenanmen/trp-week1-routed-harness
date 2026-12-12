@@ -17,6 +17,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const CONFIGS = ["A", "B", "Best"] as const;
 type Config = (typeof CONFIGS)[number];
@@ -297,4 +298,4 @@ function main(): void {
 	if (missing) process.exitCode = 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

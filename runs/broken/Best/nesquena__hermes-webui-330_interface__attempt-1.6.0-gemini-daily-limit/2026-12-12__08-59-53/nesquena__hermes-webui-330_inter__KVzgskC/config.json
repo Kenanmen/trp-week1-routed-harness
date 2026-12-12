@@ -1,0 +1,24 @@
+{
+    "task": {
+        "name": "swe-rebench/nesquena__hermes-webui-330_interface",
+        "ref": "latest"
+    },
+    "trial_name": "nesquena__hermes-webui-330_inter__KVzgskC",
+    "trials_dir": "runs/Best/nesquena__hermes-webui-330_interface/2026-12-12__08-59-53",
+    "agent": {
+        "name": "harbor_adapter.copperline_pi:CopperlinePi",
+        "model_name": "gemini/gemini-3.5-flash-lite",
+        "env": {
+            "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+            "COPPERLINE_AUTOSELECT": "1",
+            "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+            "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+            "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+            "GEMINI_API_KEY": "AQ.A****3zA",
+            "NVIDIA_API_KEY": "nvap****-cV",
+            "OPENROUTER_API_KEY": "****",
+            "COPPERLINE_ENGINE": "rules"
+        }
+    },
+    "job_id": "174b5cb6-9b25-4ac6-84a6-1bd0260c6ffa"
+}

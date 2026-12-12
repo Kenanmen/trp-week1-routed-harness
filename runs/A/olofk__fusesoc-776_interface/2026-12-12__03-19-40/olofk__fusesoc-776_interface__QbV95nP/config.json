@@ -1,0 +1,24 @@
+{
+    "task": {
+        "name": "swe-rebench/olofk__fusesoc-776_interface",
+        "ref": "latest"
+    },
+    "trial_name": "olofk__fusesoc-776_interface__QbV95nP",
+    "trials_dir": "runs/A/olofk__fusesoc-776_interface/2026-12-12__03-19-40",
+    "agent": {
+        "name": "harbor_adapter.copperline_pi:CopperlinePi",
+        "model_name": "gemini/gemini-3.5-flash-lite",
+        "env": {
+            "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+            "COPPERLINE_AUTOSELECT": "1",
+            "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+            "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+            "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+            "GEMINI_API_KEY": "AQ.A****3zA",
+            "NVIDIA_API_KEY": "nvap****-cV",
+            "OPENROUTER_API_KEY": "****",
+            "COPPERLINE_PIN": "A"
+        }
+    },
+    "job_id": "da4b4c38-fb7b-4520-9850-7efbd4b24c9e"
+}

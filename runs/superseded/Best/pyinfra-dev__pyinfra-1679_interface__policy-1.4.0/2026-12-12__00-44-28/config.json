@@ -1,0 +1,28 @@
+{
+    "job_name": "2026-12-12__00-44-28",
+    "jobs_dir": "runs/Best/pyinfra-dev__pyinfra-1679_interface",
+    "n_concurrent_trials": 1,
+    "agents": [
+        {
+            "name": "harbor_adapter.copperline_pi:CopperlinePi",
+            "model_name": "gemini/gemini-3.5-flash-lite",
+            "env": {
+                "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+                "COPPERLINE_AUTOSELECT": "1",
+                "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+                "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+                "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+                "GEMINI_API_KEY": "AQ.A****3zA",
+                "NVIDIA_API_KEY": "nvap****-cV",
+                "OPENROUTER_API_KEY": "****",
+                "COPPERLINE_ENGINE": "rules"
+            }
+        }
+    ],
+    "tasks": [
+        {
+            "name": "swe-rebench/pyinfra-dev__pyinfra-1679_interface",
+            "ref": "latest"
+        }
+    ]
+}

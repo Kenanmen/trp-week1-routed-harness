@@ -1,0 +1,48 @@
+{
+  "type": "receipt",
+  "session": "01a269bc-60d1-74cf-a1c4-4e9f74085d6d",
+  "policy_version": "1.6.0",
+  "engine": "rules-v1",
+  "calls": 23,
+  "switches": 4,
+  "model_mix": {
+    "nvidia/nemotron-3.5-lightning-30b-a3b": 15,
+    "gemini-3.5-flash-lite": 8
+  },
+  "tokens": {
+    "input_uncached": 68953,
+    "cache_read": 272076,
+    "cache_write": 0,
+    "output": 6111
+  },
+  "cache_hit_rate": 0.7978089839866991,
+  "reference_cost_usd": {
+    "uncached_input": 0.012577399999999997,
+    "cached_input": 0.0049520400000000004,
+    "output": 0.00533718,
+    "total": 0.022866619999999997
+  },
+  "actual_cost_usd": 0,
+  "paid_route_calls": 0,
+  "estimated_cost_pinned_to_A_usd": 0.04892780817770821,
+  "estimated_cost_pinned_to_A_range_usd": {
+    "perfect_cache": 0.0297488325,
+    "no_cache": 0.11569901249999998
+  },
+  "estimated_cost_pinned_to_A_basis": {
+    "cache_hit_share": 0.7768593890355061,
+    "cache_source": "A's own calls in this trace (8)",
+    "output_scale": 0.8222987288135594,
+    "output_source": "A/B mean output in this trace (8 A calls, 15 B calls)"
+  },
+  "estimated_cost_pinned_to_A_note": "ESTIMATE: this run's prompts priced at A's rates, using A's measured cache-hit share and output length where the trace has them. A pinned run takes a different path (more or fewer calls), which no estimate from this trace can see. Not a measured run.",
+  "median_latency_ms": 2134,
+  "subtasks": {
+    "count": 0,
+    "calls": 0,
+    "strong_calls": 0,
+    "reference_cost_usd": 0,
+    "actual_cost_usd": 0,
+    "stopped": 0
+  }
+}

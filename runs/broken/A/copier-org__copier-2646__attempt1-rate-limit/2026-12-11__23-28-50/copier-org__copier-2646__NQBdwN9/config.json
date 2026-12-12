@@ -1,0 +1,24 @@
+{
+    "task": {
+        "name": "swe-rebench/copier-org__copier-2646",
+        "ref": "latest"
+    },
+    "trial_name": "copier-org__copier-2646__NQBdwN9",
+    "trials_dir": "runs/A/copier-org__copier-2646/2026-12-11__23-28-50",
+    "agent": {
+        "name": "harbor_adapter.copperline_pi:CopperlinePi",
+        "model_name": "gemini/gemini-3.5-flash-lite",
+        "env": {
+            "COPPERLINE_TRACE_DIR": "/logs/agent/copperline",
+            "COPPERLINE_AUTOSELECT": "1",
+            "GEMINI_API_KEYS": "${GEMINI_API_KEYS}",
+            "NVIDIA_API_KEYS": "${NVIDIA_API_KEYS}",
+            "OPENROUTER_API_KEYS": "${OPENROUTER_API_KEYS}",
+            "GEMINI_API_KEY": "AQ.A****3zA",
+            "NVIDIA_API_KEY": "nvap****-cV",
+            "OPENROUTER_API_KEY": "****",
+            "COPPERLINE_PIN": "A"
+        }
+    },
+    "job_id": "6b9ae223-8107-425b-8308-1eda2689fb1b"
+}

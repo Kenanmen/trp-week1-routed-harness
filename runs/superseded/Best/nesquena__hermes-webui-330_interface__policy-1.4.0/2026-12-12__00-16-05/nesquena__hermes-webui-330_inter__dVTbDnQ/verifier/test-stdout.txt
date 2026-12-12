@@ -1,0 +1,32 @@
+============================= test session starts ==============================
+collecting ... collected 8 items
+
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_settings_completed_still_works_without_env_var PASSED [ 12%]
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_1_and_chat_ready_marks_completed PASSED [ 25%]
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_set_but_not_chat_ready_does_not_skip PASSED [ 37%]
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_true_and_chat_ready_marks_completed PASSED [ 50%]
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_unset_leaves_default_false FAILED [ 62%]
+tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_yes_and_chat_ready_marks_completed PASSED [ 75%]
+tests/test_sprint39.py::TestApplyOnboardingKeySync::test_api_key_set_in_os_environ_after_apply FAILED [ 87%]
+tests/test_sprint39.py::TestApplyOnboardingKeySync::test_no_key_provided_does_not_set_environ FAILED [100%]
+
+=================================== FAILURES ===================================
+E   AssertionError: True is not false : completed must be False when env var absent and settings empty
+/opt/conda/envs/testbed/lib/python3.13/unittest/case.py:738: AssertionError: True is not false : completed must be False when env var absent and settings empty
+E   FileNotFoundError: [Errno 2] No such file or directory: '/root/.hermes/webui/settings.json'
+/opt/conda/envs/testbed/lib/python3.13/pathlib/_local.py:537: FileNotFoundError: [Errno 2] No such file or directory: '/root/.hermes/webui/settings.json'
+E   FileNotFoundError: [Errno 2] No such file or directory: '/root/.hermes/webui/settings.json'
+/opt/conda/envs/testbed/lib/python3.13/pathlib/_local.py:537: FileNotFoundError: [Errno 2] No such file or directory: '/root/.hermes/webui/settings.json'
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_settings_completed_still_works_without_env_var
+PASSED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_1_and_chat_ready_marks_completed
+PASSED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_set_but_not_chat_ready_does_not_skip
+PASSED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_true_and_chat_ready_marks_completed
+PASSED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_yes_and_chat_ready_marks_completed
+FAILED tests/test_sprint39.py::TestSkipOnboardingEnvVar::test_skip_env_unset_leaves_default_false
+FAILED tests/test_sprint39.py::TestApplyOnboardingKeySync::test_api_key_set_in_os_environ_after_apply
+FAILED tests/test_sprint39.py::TestApplyOnboardingKeySync::test_no_key_provided_does_not_set_environ
+========================= 3 failed, 5 passed in 1.01s ==========================
+SWE-rebench results:
+FAILED

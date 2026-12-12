@@ -7,6 +7,7 @@
 // Brier = mean over predictions of (probability - outcome)^2. 0.25 is the score of answering 0.5 everywhere.
 
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 export function parsePredictions(text: string): Map<string, number> {
 	const out = new Map<string, number>();
@@ -43,7 +44,7 @@ export function brier(preds: Map<string, number>, outcomes: Map<string, 0 | 1>):
 	return { score, rows, unmatched };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const [pf = "PREDICTIONS.md", ff = "FAILURES.md"] = process.argv.slice(2);
 	const res = brier(parsePredictions(readFileSync(pf, "utf8")), parseOutcomes(readFileSync(ff, "utf8")));
 	for (const r of res.rows) console.log(`${r.name}: p=${r.p} outcome=${r.o} (p-o)^2=${r.sq.toFixed(4)}`);
