@@ -16,12 +16,13 @@ The first real runs failed on the plugin, not on the tasks. Each bug was fixed o
 
 | 6 | The receipt leaves out tokens reported on calls that then failed | Best / sigma67__ytmusicapi-909_interface (1.4.0): receipt $0.2637, usage records $0.3535 | none | `buildReceipt()` skips usage records with an error, but the provider had already reported (and would bill) those tokens. All other receipts match their traces | **A reporting bug, not a routing one.** `scripts/build-results.ts` now counts those tokens, so RESULTS.md is right. The receipt itself is fixed after the Best reruns, so the plugin does not change mid-run (_not yet fixed_) |
 | 7 | The main agent looped until Harbor's 3,000 s timeout, and Best failed a task A had solved | Best / pyinfra-dev__pyinfra-1679_interface, policy 1.6.0 (`c340ddd`), final run: reward 0, 11 of 13 tests passed (`test_load_ssh_config_proxyjump` and `test_proxyjump_propagates_connecttimeout` failed) | Best fails a held-out task that A passes | The last edit came at tool call 53 of 168. After that the agent ran about 96 repeated bash echoes of "FIX COMPLETE". `turnsWithoutProgress` reached 110 with `lastTestRunPassed` true, but no rule ends the main session: the 1.5.0 stop rule covers sub-tasks only. `strong-call-budget` fired 117 times, holding the looping session on B. About 32 minutes went to rate-limit waits (NVIDIA 67, Gemini 6). Reference cost $0.3653 by usage records ($0.2968 on the receipt, bug 6), against $0.1451 for A, which solved it | **Not fixed.** A main-session loop guard is listed in KNOWN_GAPS.md. No plugin change was made while the remaining Best runs were in progress |
+| 8 | Repeated Gemini 503s ended Best sessions although B was available | Best / sigma67__ytmusicapi-909_interface try 2 (call 49, no edits) and Best / olofk__fusesoc-776_interface (after the fix was already correct; kept, reward 1), both on `c340ddd` | Sessions stall on rate-limit errors at the afternoon peak (a provider error, not a rate limit) | Gemini answered 503 "high demand". The rule `step-up-hold` kept Pi's retries on A (calls 46 to 49 on ytmusicapi), and Pi's retries ran out. `c340ddd` moves to B only on a per-day 429, not on repeated 503s | **Not fixed.** Listed in KNOWN_GAPS.md. No plugin change was made while the final Best runs were in progress |
 
 Also found by the live runs: the receipt's pinned-to-A estimate was low. It gave $0.028 against $0.046 measured on copier, because it assumed a perfect cache. The fix is in `2260906`, and the drift is described in DESIGN.md.
 
 ## 2. Broken attempts kept as evidence
 
-These runs ended because of a plugin bug or of Harbor's setup, not because the model failed the task. They are kept under `runs/` on Kenan's Mac and are not counted in RESULTS.md. Two counted runs, A/copier and Best/copier, were each solved on their third attempt.
+These runs ended because of a plugin bug or of Harbor's setup, not because the model failed the task. They are kept in `runs/broken/<config>/` and are not counted in RESULTS.md. Two counted runs, A/copier and Best/copier, were each solved on their third attempt.
 
 | # | Config / task | Policy | How it ended | Cause |
 |---|---|---|---|---|
@@ -32,6 +33,10 @@ These runs ended because of a plugin bug or of Harbor's setup, not because the m
 | 5 | B / nesquena__hermes-webui-330_interface (attempt 1) | 1.5.0 | NVIDIA bare 429 after 6 calls ($0.0031) | Bug 4 |
 | 6 | B / nesquena__hermes-webui-330_interface (attempt 2) | 1.5.0 | NVIDIA bare 429 after 17 calls ($0.0112) | Bug 4 |
 | 7 | Best / nesquena__hermes-webui-330_interface | 1.6.0 (`ca64397`) | Gemini daily limit (500 requests) at call 17 | Bug 5 |
+| 8 | Best / sigma67__ytmusicapi-909_interface (try 1) | 1.6.0 (`c340ddd`) | Harbor setup timeout. No model calls | Harbor setup, not the plugin |
+| 9 | Best / sigma67__ytmusicapi-909_interface (try 2) | 1.6.0 (`c340ddd`) | Gemini 503 "high demand" at call 49, after 0 edits | Bug 8 |
+
+Last night's policy 1.4.0 Best runs are not broken, but they were replaced by the reruns on the fixed plugin. They are kept in `runs/superseded/Best/`, and section 3 quotes them for reference.
 
 Also: the first test Harbor run, against the mock, timed out while pulling the image. Best/fusesoc on 1.4.0 counts as solved (reward 1), but it ended in Harbor's `AgentTimeoutError` (bug 3).
 
@@ -65,7 +70,7 @@ One row per prediction in PREDICTIONS.md: the 3 interim rows and the 7 rows of t
 | B's reported cache hit rate is 0 across a whole run | 0 | B by run: 95.9%, 96.2%, 94.2%, 91.6%, 92.5% | NVIDIA reports cached tokens for Nemotron |
 | Best fails a held-out task that A passes | 1 | pyinfra: A passed ($0.1451). The counted Best run on `c340ddd` failed 2 of 13 tests after an agent loop and a timeout (bug 7) | Best started on B and stayed there: the strong-call budget held it on B while the session looped, as the prediction's reason expected (Best starts weak and steps up only on trouble) |
 | The subtask tool is never called in any Best run | ? | Best/fusesoc on 1.4.0 called `subtask` | _Pending_ the reruns |
-| The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | ? | 1.4.0: `strong-call-budget` fired 7 times in hermes and 665 times in the fusesoc sub-task, and `cost-ceiling` 118 times in fusesoc. None fired on copier 1.6.0 | _Pending_ the reruns |
+| The strong-call budget (40) or the $1 cost ceiling stops a step-up in at least one Best run | 1 | Counted run Best/pyinfra on `c340ddd`: `strong-call-budget` fired 117 times while the session looped (bug 7). The 1.4.0 runs, which do not count, also show it (hermes 7 times, fusesoc 665) | The budget was used up early in a long session, and every later step-up was refused, as designed. Here that kept a looping session on B |
 | The switch estimates miss the reported input cost by more than 50% on average in Best | ? | _pending: RESULTS.md "Switch estimates against reported usage"_ | |
 
 
@@ -78,6 +83,7 @@ Brier score: _run `node --experimental-strip-types scripts/brier.ts` once every 
 - **A sub-task can outlive the whole task's time budget** (bug 3). The budget and ceiling rules kept it on the cheap model, but nothing ended it.
 - **The plugin's own key cooldowns overwrote each other** (bug 5). One 429 was counted twice, and the shorter cooldown won.
 - **The receipt undercounted failed calls** (bug 6).
+- **A provider overload (503) can end a session that could have moved to B** (bug 8).
 - **The main agent can loop with no rule to end it** (bug 7). Its own trouble signal, 110 turns without progress, was seen and logged, but the policy only acts on that signal to choose a model, and the strong-call budget had already ruled out A.
 - **Harbor's setup timeouts when runs overlap** (section 2, rows 2 and 4). These are not plugin failures, but they cost two attempts.
 - **Some held-out tasks fail for every configuration for reasons routing cannot touch.** hermes is underspecified, and on ytmusicapi all three configurations skipped a class the instruction names.

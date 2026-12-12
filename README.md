@@ -29,7 +29,7 @@ The script reads the task ids from the hub links in `HELDOUT.md` (left exactly a
 - No turn cap: Harbor's `max_turns` is not set.
 - Traces land in `runs/<config>/…/agent/copperline/*.jsonl`. Each one opens with a `start` event (policy, engine, keys by slot) and an `autoselect` event, which show the plugin was loaded in that Harbor run.
 - **Effort in A and B:** the plugin sets effort on every call (medium, or high while a trouble signal lasts), including the pinned runs. A did not run at Pi's untouched default effort (KNOWN_GAPS.md).
-- Attempts broken by a plugin bug or by Harbor setup are kept outside the counted folders, under `runs/broken/`. They are listed in FAILURES.md.
+- Attempts broken by a plugin bug or by Harbor setup are kept outside the counted folders, under `runs/broken/<config>/`. Last night's policy 1.4.0 Best runs, replaced by reruns on the fixed plugin, are under `runs/superseded/Best/`. They are listed in FAILURES.md.
 
 ## Environment variables
 | Variable | Meaning |
@@ -43,7 +43,7 @@ The script reads the task ids from the hub links in `HELDOUT.md` (left exactly a
 
 ## After the runs: results, traces, predictions
 ```bash
-scripts/check-no-keys.sh runs traces                                                  # run before committing runs/ or traces/
+scripts/check-no-keys.sh runs traces                                                  # run before committing runs/ or traces/; checks your actual key values from .env and the environment, plus key patterns
 node --experimental-strip-types scripts/build-results.ts runs HELDOUT.md RESULTS.md   # every figure in RESULTS.md
 node --experimental-strip-types scripts/export-traces.ts runs HELDOUT.md traces       # traces/<config>/<id>/: one record per decision, with reported usage and task outcome
 node --experimental-strip-types scripts/brier.ts PREDICTIONS.md FAILURES.md            # Brier score

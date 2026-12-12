@@ -23,13 +23,19 @@ Cost per passed task is the total cost divided by the number of tasks passed. Wi
 
 | Task | A | B | Best (pending rerun on `c340ddd`) |
 |---|---|---|---|
-| copier-org__copier-2646 | passed, $0.165 | failed, $0.05 | _pending_ (passed on 1.4.0 at $0.17 and on 1.6.0 at $0.151) |
+| copier-org__copier-2646 | passed, $0.165 | failed, $0.05 | **passed, $0.151** (final run on `ca64397`, policy 1.6.0) |
 | nesquena__hermes-webui-330_interface | failed, $0.58 | failed, $0.03 | **failed, $0.2496** (3 of 8 tests failed; final run on `c340ddd`) |
-| pyinfra-dev__pyinfra-1679_interface | passed, $0.145 | failed, $0.03 | **failed, $0.3653** (2 of 13 tests failed; Harbor agent timeout at 3,000 s while the main agent looped, FAILURES.md bug 7; final run on `c340ddd`) |
-| olofk__fusesoc-776_interface | passed, $0.22 | passed, $0.015 | _pending_ (passed on 1.4.0 at **$1.2333**, 844 calls, about 5.6 times A, ended in Harbor's agent timeout: FAILURES.md bug 3) |
-| sigma67__ytmusicapi-909_interface | failed, $0.23 | failed, $0.03 | _pending_ (failed on 1.4.0 at $0.26 by the receipt, $0.35 counting failed calls; no tests ran) |
+| pyinfra-dev__pyinfra-1679_interface | passed, $0.145 | failed, $0.03 | **failed, $0.3653 counting failed calls ($0.2968 on the receipt)** (2 of 13 tests failed; Harbor agent timeout at 3,000 s while the main agent looped, FAILURES.md bug 7; final run on `c340ddd`) |
+| olofk__fusesoc-776_interface | passed, $0.22 | passed, $0.015 | **passed, 15/15, $0.220** counting failed calls ($0.065 on the receipt). Final run on `c340ddd`. Gemini 503s ended the session after the code was already correct, and the result was kept because it passed (FAILURES.md bug 8) |
+| sigma67__ytmusicapi-909_interface | failed, $0.23 | failed, $0.03 | _pending_: rerun at about 10:08 UTC on `c340ddd`. Two earlier tries were broken (FAILURES.md, section 2) |
 
-The earlier Best numbers in brackets come from older plugin versions and are not the counted result.
+Best costs count tokens reported on calls that then failed, as `scripts/build-results.ts` does. The receipt leaves those out (FAILURES.md, bug 6).
+
+**Which runs count, and a selection we disclose.** The counted run is the last finished run in `runs/<config>/<id>/`. Broken attempts are in `runs/broken/<config>/`, and last night's policy 1.4.0 Best runs are in `runs/superseded/Best/`. Two Best runs ended on Gemini 503 errors:
+- fusesoc had already reached a correct fix, so it was **kept because it passed**;
+- ytmusicapi had made no edits, so it was **rerun because it had produced nothing**.
+
+Both are choices made after seeing the outcome. They favour Best by at most one task each way.
 
 ## Cache hit rate (A and B)
 

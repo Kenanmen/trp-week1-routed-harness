@@ -1,6 +1,6 @@
 # Findings nobody asked about
 
-These are provider and platform behaviours we found in our own runs. Each one cost at least one real run, and each comes with its evidence. Paths under `runs/broken/` are the attempts kept as evidence (FAILURES.md, section 2).
+These are provider and platform behaviours we found in our own runs. Each one cost at least one real run, and each comes with its evidence. The attempts kept as evidence are under `runs/broken/<config>/` and `runs/superseded/Best/` (FAILURES.md, section 2).
 
 ## 1. Gemini says "quota exceeded … billing" for a one-minute limit, and Pi treats that as final
 - **What happens.** On a per-minute limit, Gemini's free tier answers HTTP 429 with "You exceeded your current quota, please check your plan and billing details", plus a `retryDelay` of about 47 s. Pi 1.8.0 has a list of messages it never retries, and "quota exceeded" and "billing" are on it (`pi-ai/dist/utils/retry.js`). So a 47-second limit ends the whole task.
