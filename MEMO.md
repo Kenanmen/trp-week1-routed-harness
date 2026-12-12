@@ -2,7 +2,7 @@
 
 To: VP of Engineering, Copperline · From: Kenan · Date: 12 December 2026
 
-DRAFT, 12 December, ~11:15 UTC. Written only from RESULTS.md, after all 15 counted runs.
+12 December 2026. Written only from RESULTS.md, after all 15 counted runs.
 
 **Recommendation:** Do not turn routing on for the team yet. On 5 held-out tasks it cost the same as the strong model alone ($1.35 against $1.34) and passed one task fewer, so each success cost $0.67 against $0.45.
 

@@ -1,6 +1,6 @@
 # Failures
 
-DRAFT, 12 December 2026, ~11:15 UTC. Written from the traces and verifier output reported by the Mac run thread, plus the fixes on `main`. All counted runs are finished; the Best runs that count were made on plugin `c340ddd` (copier on `ca64397`), policy 1.6.0. Lines marked _to confirm_ need a look at the trace or verifier output on Kenan's Mac, under `runs/`.
+12 December 2026, ~11:30 UTC. Written from the traces and verifier output reported by the Mac run thread, plus the fixes on `main`. All counted runs are finished; the Best runs that count were made on plugin `c340ddd` (copier on `ca64397`), policy 1.6.0. Lines marked _to confirm_ need a look at the trace or verifier output on Kenan's Mac, under `runs/`.
 
 ## 1. Plugin bugs the live runs found (all fixed, then rerun)
 
@@ -51,7 +51,7 @@ From the verifier output. Rows marked "Best (final)" are the counted runs on pol
 | nesquena__hermes-webui-330_interface | B | $0.0334 (attempt 3, 46 calls, 1.6.0) | The same 4 of 8 | Same as A |
 | nesquena__hermes-webui-330_interface | Best (1.4.0) | $0.38 | 3 of 8: `test_skip_env_unset_leaves_default_false`, `test_api_key_set_in_os_environ_after_apply`, `test_no_key_provided_does_not_set_environ` | It marked onboarding complete whenever chat was ready. The other two failed with `FileNotFoundError` for `settings.json`, likely from a new early return. The same underspecification applies |
 | pyinfra-dev__pyinfra-1679_interface | B | $0.03 | 2 of 13: `test_connecttimeout_sets_timeout_kwarg`, `test_proxyjump_propagates_connecttimeout` | `ConnectTimeout` was not passed through, so the timeout stayed `None` |
-| nesquena__hermes-webui-330_interface | Best (final) | $0.2496 | 3 of 8 (test names _to confirm_) | Same underspecification |
+| nesquena__hermes-webui-330_interface | Best (final) | $0.2496 | 5 of 8: the three `skip_env` 1/true/yes tests, `test_api_key_set_in_os_environ_after_apply`, and `test_no_key_provided_does_not_set_environ` (a test that passed before the change) | Same underspecification. It also broke one test that passed before, so it did worse than A and B (4 of 8 failed) |
 | pyinfra-dev__pyinfra-1679_interface | Best (final) | $0.3653 | 2 of 13: `test_load_ssh_config_proxyjump`, `test_proxyjump_propagates_connecttimeout` | The main agent looped after its last edit until Harbor's timeout (bug 7) |
 | sigma67__ytmusicapi-909_interface | Best (final) | $0.363 counting failed calls, $0.217 on the receipts | All, same `ImportError` | It edited `continuations.py` and `mixins/playlists.py` but never added `PlaylistSortOrder`, like A and B |
 | pyinfra-dev__pyinfra-1679_interface | Best (1.4.0) | $0.17 | 1 of 13: `test_load_ssh_config_proxyjump` | "expected call not found": a mocked call got different arguments |

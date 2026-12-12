@@ -22,7 +22,7 @@ Each claim has a confidence and the file behind it. The claims about results are
 
 ## About the results (evidence: RESULTS.md)
 
-DRAFT, 12 December, ~11:15 UTC. All rows use the counted runs. Best ran on policy 1.6.0 (`c340ddd`; copier on `ca64397`).
+12 December, ~11:30 UTC. All rows use the counted runs. Best ran on policy 1.6.0 (`c340ddd`; copier on `ca64397`).
 
 | Claim | Confidence | Evidence |
 |---|---|---|
